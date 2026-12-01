@@ -1415,10 +1415,18 @@
     },
     step(dt) {
       const pac = this.pac;
-      if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.reset(true); return; }
-      if (this.dying > 0) { this.dying -= dt; if (this.dying <= 0) this.reset(false); return; }
+      if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) { this.lost = 0; this.reset(true); } return; }
+      // Three lives, then a fresh maze, so no one unlucky start can repeat for ever.
+      if (this.dying > 0) {
+        this.dying -= dt;
+        if (this.dying <= 0) { this.lost = (this.lost ?? 0) + 1; this.reset(this.lost >= 3); if (this.lost >= 3) this.lost = 0; }
+        return;
+      }
       this.power = Math.max(0, this.power - dt);
-      const ghostNear = (c, r, d) => this.ghosts.some(g => g.wait <= 0 && !g.scared && Math.abs(g.c - c) + Math.abs(g.r - r) <= d);
+      // A ghost is where it is and where it's going: judging by its last cell alone let the muncher walk into one
+      // arriving next door, the same death after every restart.
+      const ghostNear = (c, r, d) => this.ghosts.some(g => g.wait <= 0 && !g.scared &&
+        (Math.abs(g.c - c) + Math.abs(g.r - r) <= d || Math.abs(g.nc - c) + Math.abs(g.nr - r) <= d));
       // The muncher: at each cell, the next step towards its target.
       pac.p += pac.speed * dt;
       if (pac.p >= 1) {
