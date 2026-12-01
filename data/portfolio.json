@@ -365,7 +365,9 @@
     { "repo": "AVALanternHouse", "genre": "adventure", "own": true, "original": "Lantern House", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVALanternHouse-lamp.png",
       "blurb": "A parser text adventure: a gale, a dark lighthouse, and a ship due past the reef at midnight. Relight the lamp in time." },
     { "repo": "AVAPitchSide", "genre": "arcade", "style": "sports", "own": true, "original": "Pitch Side", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVAPitchSide-play.png",
-      "blurb": "Fast top-down football, eleven a side: aftertouch, slide tackles, set pieces and keepers, a cup against the computer or a friend." }
+      "blurb": "Fast top-down football, eleven a side: aftertouch, slide tackles, set pieces and keepers, a cup against the computer or a friend." },
+    { "repo": "AVATowerDefense", "genre": "strategy", "own": true, "original": "Tower Defense", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVATowerDefense-battle.png",
+      "blurb": "Hold the keep for thirty waves: five upgradable towers, eight enemies from armoured shellbacks to fliers and a Colossus, on three maps." }
   ],
 
   "originals": [
