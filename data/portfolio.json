@@ -356,6 +356,8 @@
       "blurb": "Crew, starships, alien diplomacy, planet surveys by terrain vehicle, and real-time combat." },
     { "repo": "AVAElite", "genre": "space", "origin": "computer", "original": "Elite", "publisher": "Acornsoft", "year": 1984, "shot": "Images/AVAElite-title.png",
       "blurb": "Trading, docking and dogfights across eight galaxies, rendered in wireframe." },
+    { "repo": "AVARampart", "genre": "arcade", "style": "shooter", "original": "Rampart", "publisher": "Atari Games", "year": 1990, "shot": "Images/AVARampart-battle.png", "shotFit": "contain",
+      "blurb": "Wall in your keep, then sink the fleet: set cannons inside the walls, lead the cutters, galleons and raider barges with every shot, and fit turning wall pieces into the gaps before the count." },
     { "repo": "AVASalvo", "genre": "strategy", "own": true, "original": "Salvo", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASalvo-craters.png",
       "blurb": "An artillery duel for two to four tanks: set the angle and power, judge the wind, and dig the hills out from under each other." },
     { "repo": "AVASteelRing", "genre": "arcade", "style": "fighting", "own": true, "original": "Steel Ring", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASteelRing-hit.png",
