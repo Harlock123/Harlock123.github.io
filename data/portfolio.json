@@ -360,6 +360,8 @@
       "blurb": "Wall in your keep, then sink the fleet: set cannons inside the walls, lead the cutters, galleons and raider barges with every shot, and fit turning wall pieces into the gaps before the count." },
     { "repo": "AVAWolfCastle", "genre": "arcade", "origin": "computer", "style": "shooter", "original": "Castle Wolfenstein", "publisher": "Muse Software", "year": 1981, "shot": "Images/AVAWolfCastle-sneak.png", "shotFit": "contain",
       "blurb": "Steal the war plans and get out by the gate: creep past guards whose sight cones stop at walls, level your gun until a sentry yields, pick chests, wear a stolen uniform, and blow through cracked walls." },
+    { "repo": "AVALeaderboard", "genre": "arcade", "origin": "computer", "style": "sports", "original": "Leaderboard", "publisher": "Access Software", "year": 1986, "shot": "Images/AVALeaderboard-approach.png", "shotFit": "contain",
+      "blurb": "Golf from behind the golfer: aim, pick a club, and swing with the three-press meter, power then the snap, on four courses of wind, water, woods and sloping greens, with the leaderboard after every hole." },
     { "repo": "AVASalvo", "genre": "strategy", "own": true, "original": "Salvo", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASalvo-craters.png",
       "blurb": "An artillery duel for two to four tanks: set the angle and power, judge the wind, and dig the hills out from under each other." },
     { "repo": "AVASteelRing", "genre": "arcade", "style": "fighting", "own": true, "original": "Steel Ring", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASteelRing-hit.png",
