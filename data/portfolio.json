@@ -368,6 +368,8 @@
       "blurb": "Command a submarine against escorted convoys: work the periscope, bridge, sonar and chart, let the TDC solve the shot, fire spreads from bow and stern tubes, then go deep under the layer while destroyers hunt you with depth charges." },
     { "repo": "AVAAirWolf", "genre": "arcade", "origin": "computer", "style": "shooter", "original": "Gunship", "publisher": "MicroProse", "year": 1986, "shot": "Images/AVAAirWolf-hellfire.png", "shotFit": "contain",
       "blurb": "Fly an attack helicopter over solid 3D country: hug the hills under the radar, lock targets with the nose camera and guide Hellfires home, dodge SAMs with chaff and flares, then fly back to base for the debriefing, medals and promotions across four theatres." },
+    { "repo": "AVAAirCombat", "genre": "arcade", "origin": "computer", "style": "shooter", "original": "Chuck Yeager's Air Combat", "publisher": "Electronic Arts", "year": 1991, "shot": "Images/AVAAirCombat-dogfight.png", "shotFit": "contain",
+      "blurb": "Fly fighters through three wars, from Mustangs over the Rhine to Sabres in MiG Alley and Phantoms over Vietnam: thirteen aircraft from one flight model, guns, missiles and bombs, and a fifteen-mission career with medals, rank and the title of ace." },
     { "repo": "AVASalvo", "genre": "strategy", "own": true, "original": "Salvo", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASalvo-craters.png",
       "blurb": "An artillery duel for two to four tanks: set the angle and power, judge the wind, and dig the hills out from under each other." },
     { "repo": "AVASteelRing", "genre": "arcade", "style": "fighting", "own": true, "original": "Steel Ring", "publisher": "Lonnie Watson", "year": 2026, "shot": "Images/AVASteelRing-hit.png",
