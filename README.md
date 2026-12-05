@@ -46,7 +46,7 @@ NEW badge.
   inside that repo (an animated GIF plays on the card, or shows its first frame to visitors who ask for
   reduced motion). Any card's `shot` can also be a list of GIFs, which the card plays in turn, each through
   to its end (at least 8 seconds) before the next starts from its first frame. A tool without a screenshot can give `screen` instead: a few lines of text drawn in
-  its window, the first of them a heading.
+  its window, the first of them a heading. A tool can also give `links`, `[["text", "url"], …]`, shown as buttons beside Source.
 - **work**: `name`, `kind`, `blurb`, plus `repo` for a public repo or `"private": true`, and any `links`.
 - **nuget**: the NuGet account (`owner`). Every package it owns is listed in the "On NuGet" section with
   its version, frameworks, downloads and a `dotnet add package` line, read fresh at each build, so new

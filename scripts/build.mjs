@@ -375,7 +375,7 @@ function toolCard(t) {
         ${t.nuget ? `<a class="nuget-badge" href="#pkg-${esc(t.nuget.id)}">On NuGet · v${esc(t.nuget.version)} · ${esc(thousands(t.nuget.downloads))} downloads</a>` : ""}
         <p class="desc">${esc(t.blurb ?? t.info.description ?? "")}</p>
         ${t.highlights?.length ? `<ul class="highlights">${t.highlights.map(h => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}
-        <div class="acts">${downloadBlock(t)}</div>
+        <div class="acts">${downloadBlock(t)}${(t.links ?? []).map(([text, h]) => `<a class="btn" href="${h.startsWith("http") ? esc(h) : href(h)}">${esc(text)}</a>`).join("")}</div>
       </article>`;
 }
 
