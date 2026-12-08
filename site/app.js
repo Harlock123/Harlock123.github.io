@@ -197,7 +197,11 @@
   // light cycles on the grid, a ship fighting Gravitar's gravity, a Cobra docking at a Coriolis station, fighters
   // coming at a tail gun, a biplane's guns over the hills, Omega Race's ring of droids, a spider on its web, Major
   // Havoc's run to the reactor, Robotron's grunts and family, a centipede in its mushrooms, a ship towing Thrust's
-  // pod out of its cavern, and a well of falling Tetris pieces.
+  // pod out of its cavern, a well of falling Tetris pieces, Spacewar!'s duel round a star, Quantum's probe looping
+  // its trail round particles, a wireframe run over Starglider's plain, I, Robot's stepped world in filled
+  // polygons, a swarm diving out of formation, Rip Off's raiders towing canisters, a jeep and tanks in Armor
+  // Attack's streets, Space Duel's tethered pair, a starship's viewscreen and scanner, Pong, a frog crossing road
+  // and river, Joust's riders over the lava, and a paddle knocking out a wall of bricks.
   // Each scene keeps its own state and clock, and only the one(s) on screen are stepped.
   const cv = document.getElementById("attract"), cx = cv.getContext("2d");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -4609,8 +4613,1447 @@
     },
   };
 
+  // ----- Spacewar!: the needle and the wedge duelling round a star -----
+  // The star's gravity bends everything, torpedoes included. Each ship turns to lead the other and fires
+  // when it's lined up, and burns away from the star whenever it falls too close. A ship that's hit, or
+  // that falls into the star, comes apart; a moment later both start again on opposite sides.
+  const spacewar = {
+    name: "SPACEWAR!",
+    layout() {
+      const a = arena(16);
+      this.a = a; this.cxS = a.x0 + a.w / 2; this.cyS = a.y0 + a.h / 2;
+      this.R = Math.min(a.w, a.h) / 2;
+      this.GM = .14 * this.R ** 3;
+      this.reset();
+    },
+    reset() {
+      const R = this.R, r = R * .62, v = Math.sqrt(this.GM / r);
+      this.ships = [
+        { shape: "needle", colour: "#5ce1ff", x: this.cxS - r, y: this.cyS, vx: 0, vy: -v, a: -Math.PI / 2 },
+        { shape: "wedge", colour: "#ffb347", x: this.cxS + r, y: this.cyS, vx: 0, vy: v, a: Math.PI / 2 },
+      ].map(s => ({ ...s, alive: true, fire: rand(.5, 1.2), thrust: false }));
+      this.torps = []; this.sparks = this.sparks ?? []; this.over = 0;
+    },
+    start() { if (!this.ships) this.layout(); },
+    pull(x, y) {
+      const dx = this.cxS - x, dy = this.cyS - y, d2 = Math.max(dx * dx + dy * dy, (this.R * .08) ** 2), d = Math.sqrt(d2);
+      return [this.GM / d2 * dx / d, this.GM / d2 * dy / d];
+    },
+    boom(s) {
+      s.alive = false;
+      sparkBurst(this.sparks, s.x, s.y, 26, 120, s.colour === "#5ce1ff" ? "92,225,255" : "255,179,71");
+      this.over = 2.4;
+    },
+    step(dt) {
+      if (this.over > 0) { this.over -= dt; if (this.over <= 0) { this.reset(); return; } }
+      const { a, R } = this;
+      for (const s of this.ships) {
+        if (!s.alive) continue;
+        const foe = this.ships.find(o => o !== s);
+        const rx = s.x - this.cxS, ry = s.y - this.cyS, r = Math.hypot(rx, ry), inward = -(rx * s.vx + ry * s.vy) / (r || 1);
+        let want;
+        if (r < R * .3 || (r < R * .45 && inward > 20)) {
+          // Too close to the star: point away from it, ahead along the orbit, and burn.
+          want = Math.atan2(ry, rx) + .6 * Math.sign(rx * s.vy - ry * s.vx || 1);
+          s.thrust = Math.abs(angleTo(s.a, want)) < .6;
+        } else {
+          const d = Math.hypot(foe.x - s.x, foe.y - s.y), lead = d / 220;
+          want = Math.atan2(foe.y + (foe.vy - s.vy) * lead - s.y, foe.x + (foe.vx - s.vx) * lead - s.x);
+          s.thrust = Math.hypot(s.vx, s.vy) < Math.sqrt(this.GM / Math.max(r, 1)) * .7;
+        }
+        s.a += Math.max(-3 * dt, Math.min(3 * dt, angleTo(s.a, want)));
+        const [gx, gy] = this.pull(s.x, s.y);
+        s.vx += gx * dt; s.vy += gy * dt;
+        if (s.thrust) { s.vx += Math.cos(s.a) * 70 * dt; s.vy += Math.sin(s.a) * 70 * dt; }
+        s.x = wrap(s.x + s.vx * dt, a.x0, a.w); s.y = wrap(s.y + s.vy * dt, a.y0, a.h);
+        s.fire -= dt;
+        if (foe.alive && s.fire <= 0 && Math.abs(angleTo(s.a, want)) < .12 && r > R * .3) {
+          s.fire = rand(.7, 1.3);
+          this.torps.push({ x: s.x + Math.cos(s.a) * 12, y: s.y + Math.sin(s.a) * 12, vx: s.vx + Math.cos(s.a) * 220, vy: s.vy + Math.sin(s.a) * 220, life: 2.4, from: s });
+        }
+        if (r < R * .07) this.boom(s);
+      }
+      for (let i = this.torps.length - 1; i >= 0; i--) {
+        const p = this.torps[i];
+        const [gx, gy] = this.pull(p.x, p.y);
+        p.vx += gx * dt; p.vy += gy * dt;
+        p.x = wrap(p.x + p.vx * dt, a.x0, a.w); p.y = wrap(p.y + p.vy * dt, a.y0, a.h);
+        p.life -= dt;
+        const hit = this.ships.find(s => s.alive && s !== p.from && Math.hypot(s.x - p.x, s.y - p.y) < 10);
+        if (hit) { this.boom(hit); p.life = 0; }
+        if (Math.hypot(p.x - this.cxS, p.y - this.cyS) < R * .06) p.life = 0;
+        if (p.life <= 0) this.torps.splice(i, 1);
+      }
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      drawStars(t, 1);
+      // The star: a burst of flickering rays.
+      beam("#ffffff", 16); cx.lineWidth = 1.4;
+      cx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const ang = k * Math.PI / 4 + t * .7, len = this.R * (.05 + .03 * Math.sin(t * 13 + k * 2.1));
+        cx.moveTo(this.cxS, this.cyS); cx.lineTo(this.cxS + Math.cos(ang) * len, this.cyS + Math.sin(ang) * len);
+      }
+      cx.stroke();
+      for (const s of this.ships) {
+        if (!s.alive) continue;
+        const c = Math.cos(s.a), n = Math.sin(s.a), P = (f, side) => [s.x + c * f - n * side, s.y + n * f + c * side];
+        const outline = s.shape === "needle"
+          ? [[14, 0], [4, 2], [-8, 2], [-12, 5], [-12, -5], [-8, -2], [4, -2]]
+          : [[12, 0], [-8, 8], [-4, 0], [-8, -8]];
+        beam(s.colour, 12); cx.lineWidth = 1.6;
+        cx.beginPath(); outline.forEach(([f, side], i) => cx[i ? "lineTo" : "moveTo"](...P(f, side))); cx.closePath(); cx.stroke();
+        if (s.thrust && !still && Math.sin(t * 50) > -.2) {
+          beam("#ff4fd8", 12);
+          const back = s.shape === "needle" ? -12 : -6;
+          cx.beginPath(); cx.moveTo(...P(back, 3)); cx.lineTo(...P(back - 8 - Math.random() * 8, 0)); cx.lineTo(...P(back, -3)); cx.stroke();
+        }
+      }
+      beam("#ffffff", 10); cx.fillStyle = "#ffffff";
+      for (const p of this.torps) cx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- Quantum: a probe looping its trail round drifting particles until they burst -----
+  // The probe leaves a glowing line behind it. It circles the nearest particle, and the moment its path
+  // crosses its own trail the loop closes: whatever is inside bursts, and the trail starts again.
+  const segCross = (a, b, c, d) => {
+    const d1 = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), d2 = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
+    const d3 = (d[0] - c[0]) * (a[1] - c[1]) - (d[1] - c[1]) * (a[0] - c[0]), d4 = (d[0] - c[0]) * (b[1] - c[1]) - (d[1] - c[1]) * (b[0] - c[0]);
+    return d1 * d2 < 0 && d3 * d4 < 0;
+  };
+  const insidePoly = (x, y, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const quantum = {
+    name: "QUANTUM",
+    layout() {
+      this.a = arena(24);
+      this.p = { x: this.a.x0 + this.a.w * .5, y: this.a.y1 - 30, a: -Math.PI / 2, orbit: 1 };
+      this.trail = []; this.sparks = []; this.bursts = [];
+      this.parts = Array.from({ length: W < 700 ? 5 : 8 }, () => this.particle());
+      this.spawn = 0;
+    },
+    particle() {
+      const a = this.a, ang = rand(0, 6.3), kind = Math.floor(rand(0, 3));
+      return { x: rand(a.x0 + 30, a.x1 - 30), y: rand(a.y0 + 30, a.y1 - 60), vx: Math.cos(ang) * rand(8, 22), vy: Math.sin(ang) * rand(8, 22),
+               kind, r: [7, 9, 6][kind], spin: rand(0, 6.3), colour: ["#72ff8f", "#ff4fd8", "#ffe14a"][kind] };
+    },
+    start() { if (!this.parts) this.layout(); },
+    step(dt) {
+      const a = this.a, p = this.p;
+      for (const q of this.parts) {
+        q.x += q.vx * dt; q.y += q.vy * dt; q.spin += dt * 3;
+        if (q.x < a.x0 + q.r || q.x > a.x1 - q.r) q.vx *= -1;
+        if (q.y < a.y0 + q.r || q.y > a.y1 - q.r) q.vy *= -1;
+        q.x = Math.max(a.x0 + q.r, Math.min(a.x1 - q.r, q.x)); q.y = Math.max(a.y0 + q.r, Math.min(a.y1 - q.r, q.y));
+      }
+      this.spawn -= dt;
+      if (this.spawn <= 0 && this.parts.length < (W < 700 ? 5 : 8)) { this.spawn = 1.2; this.parts.push(this.particle()); }
+      // Circle the nearest particle, a little wider than it, so the loop closes round it.
+      const tgt = this.parts.reduce((b, q) => !b || Math.hypot(q.x - p.x, q.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? q : b, null);
+      if (tgt) {
+        const dx = tgt.x - p.x, dy = tgt.y - p.y, d = Math.hypot(dx, dy) || 1, ring = 34;
+        const tx = -dy / d * p.orbit, ty = dx / d * p.orbit, pullIn = Math.max(-1, Math.min(1, (d - ring) / 40));
+        const want = Math.atan2(ty + dy / d * pullIn * 1.4, tx + dx / d * pullIn * 1.4);
+        p.a += Math.max(-5 * dt, Math.min(5 * dt, angleTo(p.a, want)));
+      }
+      // Stay inside the field.
+      const mx = a.x0 + a.w / 2, my = a.y0 + a.h / 2;
+      if (p.x < a.x0 + 20 || p.x > a.x1 - 20 || p.y < a.y0 + 20 || p.y > a.y1 - 20) p.a += angleTo(p.a, Math.atan2(my - p.y, mx - p.x)) * Math.min(1, 6 * dt);
+      const sp = 150;
+      p.x += Math.cos(p.a) * sp * dt; p.y += Math.sin(p.a) * sp * dt;
+      const tr = this.trail, head = [p.x, p.y];
+      if (!tr.length || Math.hypot(head[0] - tr[tr.length - 1][0], head[1] - tr[tr.length - 1][1]) > 5) {
+        // Does the newest piece of trail cross an older one? Then the loop between them is closed.
+        if (tr.length > 6) {
+          const prev = tr[tr.length - 1];
+          for (let i = 0; i < tr.length - 4; i++) {
+            if (!segCross(prev, head, tr[i], tr[i + 1])) continue;
+            const loop = tr.slice(i + 1).concat([head]);
+            let got = 0;
+            for (let k = this.parts.length - 1; k >= 0; k--) {
+              const q = this.parts[k];
+              if (!insidePoly(q.x, q.y, loop)) continue;
+              sparkBurst(this.sparks, q.x, q.y, 24, 140, q.kind === 0 ? "114,255,143" : q.kind === 1 ? "255,79,216" : "255,225,74");
+              this.bursts.push({ x: q.x, y: q.y, age: 0 });
+              this.parts.splice(k, 1); got++;
+            }
+            if (got) p.orbit = Math.random() < .5 ? 1 : -1;
+            this.flash = { loop, age: 0 };
+            tr.length = 0;
+            break;
+          }
+        }
+        tr.push(head);
+        while (tr.length > 70) tr.shift();
+      }
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const a = this.a;
+      // The field: a rounded frame.
+      beam("rgba(92,140,255,.8)", 8); cx.lineWidth = 1.4;
+      cx.beginPath(); cx.roundRect(a.x0, a.y0, a.w, a.h, 26); cx.stroke();
+      if (this.flash) {
+        this.flash.age += still ? 0 : dt;
+        const k = 1 - this.flash.age / .5;
+        if (k <= 0) this.flash = null;
+        else {
+          beam(`rgba(255,255,255,${k})`, 18); cx.lineWidth = 2.4;
+          cx.beginPath(); this.flash.loop.forEach(([x, y], i) => cx[i ? "lineTo" : "moveTo"](x, y)); cx.closePath(); cx.stroke();
+        }
+      }
+      for (let i = this.bursts.length - 1; i >= 0; i--) {
+        const b = this.bursts[i]; b.age += still ? 0 : dt;
+        if (b.age > .6) { this.bursts.splice(i, 1); continue; }
+        beam(`rgba(255,255,255,${1 - b.age / .6})`, 14); cx.lineWidth = 1.5;
+        cx.beginPath(); cx.arc(b.x, b.y, 6 + b.age * 70, 0, Math.PI * 2); cx.stroke();
+      }
+      // The particles: a nucleus with electrons on tilted orbits.
+      for (const q of this.parts) {
+        beam(q.colour, 12); cx.lineWidth = 1.4;
+        cx.beginPath(); cx.arc(q.x, q.y, q.r * .45, 0, Math.PI * 2); cx.stroke();
+        for (let k = 0; k < 2 + q.kind % 2; k++) {
+          const tilt = q.spin * .3 + k * Math.PI / (2 + q.kind % 2);
+          cx.beginPath(); cx.ellipse(q.x, q.y, q.r * 1.5, q.r * .55, tilt, 0, Math.PI * 2); cx.stroke();
+          const e = q.spin * (1.5 + k * .4) + k;
+          const ex = Math.cos(e) * q.r * 1.5, ey = Math.sin(e) * q.r * .55;
+          cx.fillStyle = "#ffffff";
+          cx.fillRect(q.x + ex * Math.cos(tilt) - ey * Math.sin(tilt) - 1.5, q.y + ex * Math.sin(tilt) + ey * Math.cos(tilt) - 1.5, 3, 3);
+        }
+      }
+      // The trail, brightest at the probe.
+      const tr = this.trail;
+      cx.lineWidth = 2;
+      for (let i = 1; i < tr.length; i++) {
+        beam(`rgba(92,225,255,${.15 + .85 * i / tr.length})`, 10);
+        cx.beginPath(); cx.moveTo(...tr[i - 1]); cx.lineTo(...tr[i]); cx.stroke();
+      }
+      const p = this.p, c = Math.cos(p.a), n = Math.sin(p.a);
+      if (tr.length) { beam("#5ce1ff", 10); cx.beginPath(); cx.moveTo(...tr[tr.length - 1]); cx.lineTo(p.x, p.y); cx.stroke(); }
+      beam("#ffffff", 14); cx.lineWidth = 1.8;
+      cx.beginPath();
+      cx.moveTo(p.x + c * 9, p.y + n * 9); cx.lineTo(p.x - c * 6 - n * 6, p.y - n * 6 + c * 6);
+      cx.lineTo(p.x - c * 2, p.y - n * 2); cx.lineTo(p.x - c * 6 + n * 6, p.y - n * 6 - c * 6); cx.closePath(); cx.stroke();
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // Blocky score digits drawn as strokes, for Pong.
+  const SEG7 = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcfgd"];
+  function digit(n, x, y, w, h) {
+    const s = SEG7[n] ?? "", L = { a: [0, 0, 1, 0], b: [1, 0, 1, .5], c: [1, .5, 1, 1], d: [0, 1, 1, 1], e: [0, .5, 0, 1], f: [0, 0, 0, .5], g: [0, .5, 1, .5] };
+    cx.beginPath();
+    for (const k of s) { const [a, b, c, d] = L[k]; cx.moveTo(x + a * w, y + b * h); cx.lineTo(x + c * w, y + d * h); }
+    cx.stroke();
+  }
+
+  // ----- Pong: two paddles, a ball and a dotted net -----
+  // Each paddle follows the ball when it's coming its way, a little slow and a little off, so now and then
+  // one misses and the other side scores. The ball speeds up with every return. First to nine, then it
+  // starts again.
+  const pong = {
+    name: "PONG",
+    layout() {
+      const a = arena(20);
+      this.a = a; this.ph = Math.max(36, a.h * .13); this.pw = 6;
+      this.lx = a.x0 + 24; this.rx = a.x1 - 24;
+      this.score = [0, 0];
+      this.paddles = [{ y: a.y0 + a.h / 2, aim: 0 }, { y: a.y0 + a.h / 2, aim: 0 }];
+      this.serve(Math.random() < .5 ? 1 : -1);
+    },
+    serve(dir) {
+      const a = this.a;
+      this.ball = { x: a.x0 + a.w / 2, y: rand(a.y0 + a.h * .25, a.y1 - a.h * .25), vx: dir * a.w * .45, vy: rand(-1, 1) * a.h * .35, wait: .8 };
+      for (const p of this.paddles) p.aim = rand(-.45, .45);
+    },
+    start() { if (!this.ball) this.layout(); },
+    step(dt) {
+      const a = this.a, b = this.ball, ph = this.ph;
+      if (b.wait > 0) { b.wait -= dt; return; }
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.y < a.y0 + 34) { b.y = a.y0 + 34; b.vy = Math.abs(b.vy); }
+      if (b.y > a.y1) { b.y = a.y1; b.vy = -Math.abs(b.vy); }
+      this.paddles.forEach((p, i) => {
+        const coming = i === 0 ? b.vx < 0 : b.vx > 0;
+        const want = coming ? b.y + p.aim * ph : a.y0 + 17 + (a.h - 17) / 2;
+        const speed = a.h * (coming ? .9 : .4);
+        p.y += Math.max(-speed * dt, Math.min(speed * dt, want - p.y));
+        p.y = Math.max(a.y0 + 34 + ph / 2, Math.min(a.y1 - ph / 2, p.y));
+        const px = i === 0 ? this.lx : this.rx;
+        if (coming && Math.abs(b.x - px) < this.pw && Math.abs(b.y - p.y) < ph / 2 + 3) {
+          const off = (b.y - p.y) / (ph / 2);
+          b.vx = -b.vx * 1.06; b.vx = Math.sign(b.vx) * Math.min(Math.abs(b.vx), a.w * 1.3);
+          b.vy = off * a.h * .8; b.x = px + Math.sign(b.vx) * this.pw;
+          p.aim = rand(-.55, .55);
+        }
+      });
+      if (b.x < a.x0 - 10 || b.x > a.x1 + 10) {
+        const side = b.x < a.x0 ? 1 : 0;
+        this.score[side]++;
+        if (this.score[side] > 9) this.score = [0, 0];
+        this.serve(side ? -1 : 1);
+      }
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const a = this.a, mid = a.x0 + a.w / 2;
+      beam("#f2f2ff", 10); cx.lineWidth = 3;
+      cx.setLineDash([8, 10]); cx.beginPath(); cx.moveTo(mid, a.y0 + 34); cx.lineTo(mid, a.y1); cx.stroke(); cx.setLineDash([]);
+      cx.beginPath(); cx.moveTo(a.x0, a.y0 + 30); cx.lineTo(a.x1, a.y0 + 30); cx.moveTo(a.x0, a.y1 + 4); cx.lineTo(a.x1, a.y1 + 4); cx.stroke();
+      cx.lineWidth = 4;
+      digit(this.score[0], mid - a.w * .18, a.y0 + 2, 14, 22);
+      digit(this.score[1], mid + a.w * .18 - 14, a.y0 + 2, 14, 22);
+      cx.fillStyle = "#f2f2ff";
+      this.paddles.forEach((p, i) => cx.fillRect((i ? this.rx : this.lx) - this.pw / 2, p.y - this.ph / 2, this.pw, this.ph));
+      const b = this.ball;
+      if (b.wait <= 0 || Math.sin(t * 20) > 0) cx.fillRect(b.x - 4, b.y - 4, 8, 8);
+    },
+  };
+
+  // ----- Breakout: a paddle knocking out a wall of bricks -----
+  // The paddle reads where the ball will come down and gets under it, hitting it off-centre so the ball
+  // goes where the most bricks are left. The ball speeds up as the wall comes down; a cleared wall is
+  // built again.
+  const breakout = {
+    name: "BREAKOUT",
+    layout() {
+      const a = arena(18);
+      this.a = a; this.cols = 12; this.rows = 8;
+      this.bw = a.w / this.cols; this.bh = Math.max(7, Math.min(14, a.h * .035));
+      this.top = a.y0 + a.h * .14; this.padW = Math.max(40, a.w * .1); this.padY = a.y1 - 10;
+      this.pad = { x: a.x0 + a.w / 2 };
+      this.sparks = [];
+      this.build();
+    },
+    build() {
+      this.bricks = [];
+      for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.cols; c++) this.bricks.push({ r, c, alive: true });
+      const a = this.a;
+      this.ball = { x: this.pad.x, y: this.padY - 30, vx: a.w * .28 * (Math.random() < .5 ? 1 : -1), vy: -a.h * .5, wait: .6 };
+      this.speed = 1;
+    },
+    start() { if (!this.bricks) this.layout(); },
+    // Where the ball will reach the paddle's height, following its bounces off the side walls.
+    landing() {
+      const a = this.a, b = this.ball;
+      if (b.vy <= 0) return null;
+      let x = b.x + b.vx * (this.padY - b.y) / b.vy;
+      const span = a.w;
+      x = ((x - a.x0) % (2 * span) + 2 * span) % (2 * span);
+      return a.x0 + (x > span ? 2 * span - x : x);
+    },
+    step(dt) {
+      const a = this.a, b = this.ball, p = this.pad;
+      if (b.wait > 0) { b.wait -= dt; return; }
+      const steps = 3;
+      for (let k = 0; k < steps; k++) {
+        const h = dt / steps;
+        b.x += b.vx * this.speed * h; b.y += b.vy * this.speed * h;
+        if (b.x < a.x0 + 3) { b.x = a.x0 + 3; b.vx = Math.abs(b.vx); }
+        if (b.x > a.x1 - 3) { b.x = a.x1 - 3; b.vx = -Math.abs(b.vx); }
+        if (b.y < a.y0 + 3) { b.y = a.y0 + 3; b.vy = Math.abs(b.vy); }
+        const c = Math.floor((b.x - a.x0) / this.bw), r = Math.floor((b.y - this.top) / this.bh);
+        const br = r >= 0 && r < this.rows && this.bricks.find(q => q.alive && q.r === r && q.c === c);
+        if (br) {
+          br.alive = false; b.vy = -b.vy;
+          sparkBurst(this.sparks, a.x0 + (c + .5) * this.bw, this.top + (r + .5) * this.bh, 8, 80, this.rgb(r));
+          this.speed = Math.min(1.8, this.speed + .012);
+        }
+        if (b.vy > 0 && b.y >= this.padY - 3 && b.y < this.padY + 6 && Math.abs(b.x - p.x) < this.padW / 2 + 3) {
+          const off = (b.x - p.x) / (this.padW / 2);
+          b.vx = off * a.w * .45; b.vy = -Math.abs(b.vy); b.y = this.padY - 3;
+        }
+        if (b.y > a.y1 + 20) { this.ball = { x: p.x, y: this.padY - 30, vx: a.w * .28, vy: -a.h * .5, wait: .8 }; return; }
+      }
+      // Line up so the ball comes off the paddle toward the side with more bricks left.
+      const land = this.landing();
+      const left = this.bricks.filter(q => q.alive && q.c < this.cols / 2).length, right = this.bricks.filter(q => q.alive && q.c >= this.cols / 2).length;
+      const want = land === null ? a.x0 + a.w / 2 : land - (right >= left ? -1 : 1) * this.padW * .28;
+      const sp = a.w * 1.1;
+      p.x += Math.max(-sp * dt, Math.min(sp * dt, want - p.x));
+      p.x = Math.max(a.x0 + this.padW / 2, Math.min(a.x1 - this.padW / 2, p.x));
+      if (!this.bricks.some(q => q.alive)) this.build();
+    },
+    rgb(r) { return ["255,74,74", "255,74,74", "255,154,58", "255,154,58", "114,255,143", "114,255,143", "255,225,74", "255,225,74"][r]; },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const a = this.a;
+      beam("rgba(213,227,238,.8)", 6); cx.lineWidth = 2;
+      cx.beginPath(); cx.moveTo(a.x0, a.y1 + 10); cx.lineTo(a.x0, a.y0); cx.lineTo(a.x1, a.y0); cx.lineTo(a.x1, a.y1 + 10); cx.stroke();
+      cx.lineWidth = 1.4;
+      for (let r = 0; r < this.rows; r++) {
+        beam(`rgb(${this.rgb(r)})`, 8);
+        cx.beginPath();
+        for (const q of this.bricks) if (q.alive && q.r === r) cx.rect(a.x0 + q.c * this.bw + 2, this.top + r * this.bh + 1.5, this.bw - 4, this.bh - 3);
+        cx.stroke();
+      }
+      beam("#5ce1ff", 12); cx.lineWidth = 2;
+      cx.strokeRect(this.pad.x - this.padW / 2, this.padY, this.padW, 5);
+      const b = this.ball;
+      beam("#ffffff", 12); cx.fillStyle = "#ffffff";
+      if (b.wait <= 0 || Math.sin(t * 20) > 0) cx.fillRect(b.x - 3, b.y - 3, 6, 6);
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- Galaga: a swarm in formation, peeling off to dive in loops -----
+  // The swarm sways in its rows. Now and then one or two drones swing out in a loop and dive at the
+  // fighter, dropping shots, then come round from the top back into their place. The fighter slides under
+  // the swarm, keeps out from under falling shots and fires up whenever something is over it.
+  const GALAGA_ROWS = [["#72ff8f", "boss"], ["#ff4a4a", "wing"], ["#ff4a4a", "wing"], ["#5ce1ff", "drone"], ["#5ce1ff", "drone"]];
+  const galaga = {
+    name: "GALAGA",
+    layout() {
+      const a = arena(18);
+      this.a = a; this.cols = W < 700 ? 6 : 8;
+      this.dx = Math.min(36, a.w / (this.cols + 2)); this.dy = Math.min(28, a.h * .07);
+      this.top = a.y0 + 26; this.shipY = a.y1 - 14;
+      this.ship = { x: a.x0 + a.w / 2, y: this.shipY, alive: true, wait: 0 };
+      this.sparks = [];
+      this.fill();
+    },
+    fill() {
+      this.bugs = [];
+      GALAGA_ROWS.forEach(([colour, kind], r) => {
+        const n = kind === "boss" ? Math.max(2, this.cols - 4) : this.cols;
+        for (let c = 0; c < n; c++) this.bugs.push({ r, c: c + (this.cols - n) / 2, colour, kind, mode: "home", x: 0, y: 0, a: Math.PI / 2, hp: kind === "boss" ? 2 : 1 });
+      });
+      for (const b of this.bugs) [b.x, b.y] = this.slot(b, 0);
+      this.shots = []; this.bombs = []; this.launch = 2; this.clock = 0;
+    },
+    start() { if (!this.bugs) this.layout(); },
+    slot(b, t) {
+      const { a, cols, dx, dy } = this, span = (cols - 1) * dx, sway = Math.sin(t * .8) * Math.min(40, (a.w - span) / 2 - 10);
+      return [a.x0 + (a.w - span) / 2 + b.c * dx + sway, this.top + b.r * dy];
+    },
+    step(dt) {
+      const a = this.a, s = this.ship;
+      this.clock += dt;
+      // Send out a diver or two.
+      this.launch -= dt;
+      const home = this.bugs.filter(b => b.mode === "home");
+      if (this.launch <= 0 && home.length && this.bugs.filter(b => b.mode !== "home").length < 3) {
+        this.launch = rand(1.2, 2.6);
+        const b = home[Math.floor(rand(0, home.length))];
+        b.mode = "loop"; b.turn = b.x < a.x0 + a.w / 2 ? -1 : 1; b.timer = 1.1; b.a = -Math.PI / 2; b.drop = rand(.4, 1);
+      }
+      for (const b of this.bugs) {
+        const [hx, hy] = this.slot(b, this.clock);
+        if (b.mode === "home") { b.x = hx; b.y = hy; b.a = Math.PI / 2; continue; }
+        const sp = b.mode === "return" ? 150 : 170;
+        if (b.mode === "loop") {
+          b.a += b.turn * 5.2 * dt; b.timer -= dt;
+          if (b.timer <= 0) b.mode = "dive";
+        } else {
+          const tx = b.mode === "dive" ? s.x + Math.sin(this.clock * 2 + b.c) * 60 : hx, ty = b.mode === "dive" ? a.y1 + 60 : hy;
+          b.a += Math.max(-3.2 * dt, Math.min(3.2 * dt, angleTo(b.a, Math.atan2(ty - b.y, tx - b.x))));
+          if (b.mode === "dive") {
+            b.drop -= dt;
+            if (b.drop <= 0 && b.y < s.y - 80) { b.drop = rand(.6, 1.2); this.bombs.push({ x: b.x, y: b.y }); }
+            if (b.y > a.y1 + 20) { b.mode = "return"; b.y = a.y0 - 20; b.x = hx; b.a = Math.PI / 2; }
+          } else if (Math.hypot(hx - b.x, hy - b.y) < 6) { b.mode = "home"; }
+        }
+        b.x += Math.cos(b.a) * sp * dt; b.y += Math.sin(b.a) * sp * dt;
+        if (s.alive && b.mode === "dive" && Math.hypot(b.x - s.x, b.y - s.y) < 14) this.explode(b), this.lose();
+      }
+      // The fighter: under a target, out from under shots.
+      if (!s.alive) { s.wait -= dt; if (s.wait <= 0) { s.alive = true; s.x = a.x0 + a.w / 2; } }
+      else {
+        const diver = this.bugs.find(b => b.mode === "dive");
+        const target = diver ?? this.bugs.filter(b => b.mode === "home").sort((p, q) => Math.abs(p.x - s.x) - Math.abs(q.x - s.x))[0];
+        let want = target ? target.x : a.x0 + a.w / 2;
+        const threat = this.bombs.find(m => m.y > s.y - 120 && Math.abs(m.x - s.x) < 16);
+        if (threat) want = s.x + (threat.x < s.x ? 60 : -60);
+        s.x += Math.max(-220 * dt, Math.min(220 * dt, want - s.x));
+        s.x = Math.max(a.x0 + 12, Math.min(a.x1 - 12, s.x));
+        if (this.shots.length < 2 && this.bugs.some(b => Math.abs(b.x - s.x) < 10 && b.y < s.y) && !this.shots.some(p => s.y - p.y < 60))
+          this.shots.push({ x: s.x, y: s.y - 12 });
+      }
+      for (let i = this.shots.length - 1; i >= 0; i--) {
+        const p = this.shots[i]; p.y -= 520 * dt;
+        const hit = this.bugs.find(b => Math.abs(b.x - p.x) < 11 && Math.abs(b.y - p.y) < 10);
+        if (hit) { if (--hit.hp <= 0) this.explode(hit); else hit.colour = "#ff4fd8"; this.shots.splice(i, 1); }
+        else if (p.y < a.y0 - 10) this.shots.splice(i, 1);
+      }
+      for (let i = this.bombs.length - 1; i >= 0; i--) {
+        const m = this.bombs[i]; m.y += 230 * dt;
+        if (s.alive && Math.abs(m.x - s.x) < 8 && Math.abs(m.y - s.y) < 10) { this.lose(); this.bombs.splice(i, 1); }
+        else if (m.y > a.y1 + 10) this.bombs.splice(i, 1);
+      }
+      if (!this.bugs.length) this.fill();
+    },
+    explode(b) {
+      this.bugs.splice(this.bugs.indexOf(b), 1);
+      sparkBurst(this.sparks, b.x, b.y, 14, 110, b.kind === "boss" ? "114,255,143" : b.kind === "wing" ? "255,74,74" : "92,225,255");
+    },
+    lose() {
+      const s = this.ship; s.alive = false; s.wait = 1.6;
+      sparkBurst(this.sparks, s.x, s.y, 26, 140, "255,255,255");
+    },
+    // An insect-like drone of our own: a body, two swept wings that beat, and feelers.
+    bug(b, t) {
+      const c = Math.cos(b.a - Math.PI / 2), n = Math.sin(b.a - Math.PI / 2), P = (x, y) => [b.x + x * c - y * n, b.y + x * n + y * c];
+      const big = b.kind === "boss" ? 1.25 : 1, flap = (b.mode === "home" ? Math.sin(t * 6 + b.c) : Math.sin(t * 16)) * 2.5;
+      beam(b.colour, 10); cx.lineWidth = 1.5;
+      cx.beginPath();
+      const body = [[0, 7], [3, 2], [2, -5], [0, -7], [-2, -5], [-3, 2]].map(([x, y]) => P(x * big, y * big));
+      body.forEach((p, i) => cx[i ? "lineTo" : "moveTo"](...p)); cx.closePath();
+      for (const side of [1, -1]) {
+        cx.moveTo(...P(2.5 * side * big, 1)); cx.lineTo(...P((10 + flap) * side * big, (-4 - flap) * big)); cx.lineTo(...P(9 * side * big, 4 * big)); cx.lineTo(...P(2.5 * side * big, 3));
+        cx.moveTo(...P(1 * side, 7 * big)); cx.lineTo(...P(4 * side * big, 11 * big));
+      }
+      cx.stroke();
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      drawStars(t, 1);
+      for (const b of this.bugs) this.bug(b, t);
+      const s = this.ship;
+      if (s.alive) {
+        beam("#ffffff", 12); cx.lineWidth = 1.6;
+        cx.beginPath();
+        [[0, -12], [3, -4], [9, 2], [9, 8], [3, 4], [0, 8], [-3, 4], [-9, 8], [-9, 2], [-3, -4]].forEach(([x, y], i) => cx[i ? "lineTo" : "moveTo"](s.x + x, s.y + y));
+        cx.closePath(); cx.stroke();
+        beam("#ff4a4a", 8); cx.beginPath(); cx.moveTo(s.x - 9, s.y + 2); cx.lineTo(s.x - 9, s.y - 4); cx.moveTo(s.x + 9, s.y + 2); cx.lineTo(s.x + 9, s.y - 4); cx.stroke();
+      }
+      beam("#ffe14a", 10); cx.lineWidth = 2;
+      cx.beginPath(); for (const p of this.shots) { cx.moveTo(p.x, p.y); cx.lineTo(p.x, p.y + 8); } cx.stroke();
+      beam("#ff4fd8", 10);
+      cx.beginPath(); for (const m of this.bombs) { cx.moveTo(m.x, m.y - 4); cx.lineTo(m.x, m.y + 4); } cx.stroke();
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- Rip Off: raiders dragging fuel canisters away from two defending tanks -----
+  // Raiders come in from the edges, hook the nearest canister and tow it to the closest edge. The two
+  // tanks go after whichever raider is towing (or nearest) and shoot it; a raider that's hit drops what it
+  // was towing. When every canister is gone a new stock is laid out.
+  const ripoff = {
+    name: "RIP OFF",
+    layout() {
+      const a = arena(14);
+      this.a = a; this.mx = a.x0 + a.w / 2; this.my = a.y0 + a.h / 2;
+      this.tanks = [{ x: this.mx - 70, y: this.my + 50, h: -Math.PI / 2, colour: "#5ce1ff", fire: 0 },
+                    { x: this.mx + 70, y: this.my + 50, h: -Math.PI / 2, colour: "#72ff8f", fire: .4 }];
+      this.sparks = []; this.shots = [];
+      this.stock();
+    },
+    stock() {
+      this.cans = Array.from({ length: 8 }, (_, i) => {
+        const ang = i / 8 * Math.PI * 2;
+        return { x: this.mx + Math.cos(ang) * 26, y: this.my + Math.sin(ang) * 22, by: null };
+      });
+      this.raiders = []; this.wave = 1;
+    },
+    start() { if (!this.cans) this.layout(); },
+    raider() {
+      const a = this.a, side = Math.floor(rand(0, 4));
+      const x = side === 0 ? a.x0 - 10 : side === 1 ? a.x1 + 10 : rand(a.x0, a.x1);
+      const y = side === 2 ? a.y0 - 10 : side === 3 ? a.y1 + 10 : rand(a.y0, a.y1);
+      return { x, y, h: Math.atan2(this.my - y, this.mx - x), can: null };
+    },
+    step(dt) {
+      const a = this.a;
+      this.wave -= dt;
+      if (this.wave <= 0 && this.raiders.length < 3 && this.cans.length) { this.wave = rand(1.5, 3); this.raiders.push(this.raider()); }
+      for (let i = this.raiders.length - 1; i >= 0; i--) {
+        const r = this.raiders[i];
+        let tx, ty;
+        if (r.can) {
+          // Out by the nearest edge.
+          const opts = [[a.x0 - 40, r.y], [a.x1 + 40, r.y], [r.x, a.y0 - 40], [r.x, a.y1 + 40]];
+          [tx, ty] = opts.sort((p, q) => Math.hypot(p[0] - r.x, p[1] - r.y) - Math.hypot(q[0] - r.x, q[1] - r.y))[0];
+        } else {
+          const free = this.cans.filter(c => !c.by).sort((p, q) => Math.hypot(p.x - r.x, p.y - r.y) - Math.hypot(q.x - r.x, q.y - r.y))[0];
+          if (!free) { tx = r.x + Math.cos(r.h) * 50; ty = r.y + Math.sin(r.h) * 50; }
+          else { tx = free.x; ty = free.y; if (Math.hypot(tx - r.x, ty - r.y) < 10) { r.can = free; free.by = r; } }
+        }
+        r.h += Math.max(-2.6 * dt, Math.min(2.6 * dt, angleTo(r.h, Math.atan2(ty - r.y, tx - r.x))));
+        const sp = r.can ? 45 : 75;
+        r.x += Math.cos(r.h) * sp * dt; r.y += Math.sin(r.h) * sp * dt;
+        if (r.can) {
+          // The canister trails on its tow line.
+          const c = r.can, d = Math.hypot(c.x - r.x, c.y - r.y), L = 18;
+          if (d > L) { c.x = r.x + (c.x - r.x) / d * L; c.y = r.y + (c.y - r.y) / d * L; }
+          if (r.x < a.x0 - 30 || r.x > a.x1 + 30 || r.y < a.y0 - 30 || r.y > a.y1 + 30) {
+            this.cans.splice(this.cans.indexOf(c), 1); this.raiders.splice(i, 1);
+          }
+        }
+      }
+      for (const tk of this.tanks) {
+        const other = this.tanks.find(o => o !== tk);
+        const prey = this.raiders.filter(r => r.x > a.x0 && r.x < a.x1 && r.y > a.y0 && r.y < a.y1)
+          .sort((p, q) => (q.can ? 1 : 0) - (p.can ? 1 : 0) || Math.hypot(p.x - tk.x, p.y - tk.y) - Math.hypot(q.x - tk.x, q.y - tk.y))[0];
+        let want = tk.h, go = 0;
+        if (prey) {
+          const d = Math.hypot(prey.x - tk.x, prey.y - tk.y), lead = d / 260;
+          want = Math.atan2(prey.y + Math.sin(prey.h) * 60 * lead - tk.y, prey.x + Math.cos(prey.h) * 60 * lead - tk.x);
+          go = d > 110 ? 1 : 0;
+          tk.fire -= dt;
+          if (tk.fire <= 0 && Math.abs(angleTo(tk.h, want)) < .1 && d < 260) {
+            tk.fire = .7; this.shots.push({ x: tk.x + Math.cos(tk.h) * 12, y: tk.y + Math.sin(tk.h) * 12, vx: Math.cos(tk.h) * 260, vy: Math.sin(tk.h) * 260, life: 1 });
+          }
+        } else {
+          // Nothing to chase: drift back to guard the stock, apart from each other.
+          const gx = this.mx + (tk === this.tanks[0] ? -60 : 60), gy = this.my + 40;
+          if (Math.hypot(gx - tk.x, gy - tk.y) > 10) { want = Math.atan2(gy - tk.y, gx - tk.x); go = .6; }
+        }
+        if (Math.hypot(other.x - tk.x, other.y - tk.y) < 26) want += .8;
+        tk.h += Math.max(-2.4 * dt, Math.min(2.4 * dt, angleTo(tk.h, want)));
+        tk.x += Math.cos(tk.h) * 70 * go * dt; tk.y += Math.sin(tk.h) * 70 * go * dt;
+        tk.x = Math.max(a.x0 + 10, Math.min(a.x1 - 10, tk.x)); tk.y = Math.max(a.y0 + 10, Math.min(a.y1 - 10, tk.y));
+      }
+      for (let i = this.shots.length - 1; i >= 0; i--) {
+        const p = this.shots[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        const r = this.raiders.find(r => Math.hypot(r.x - p.x, r.y - p.y) < 10);
+        if (r) {
+          if (r.can) r.can.by = null;
+          sparkBurst(this.sparks, r.x, r.y, 18, 110, "255,79,216");
+          this.raiders.splice(this.raiders.indexOf(r), 1); p.life = 0;
+        }
+        if (p.life <= 0) this.shots.splice(i, 1);
+      }
+      if (!this.cans.length) this.stock();
+    },
+    shape(x, y, h, pts) {
+      const c = Math.cos(h), n = Math.sin(h);
+      cx.beginPath(); pts.forEach(([f, s], i) => cx[i ? "lineTo" : "moveTo"](x + c * f - n * s, y + n * f + c * s)); cx.closePath(); cx.stroke();
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      cx.lineWidth = 1.5;
+      beam("#ffe14a", 8);
+      for (const c of this.cans) this.shape(c.x, c.y, 0, [[0, -5], [5, -1.5], [3, 4], [-3, 4], [-5, -1.5]]);
+      for (const r of this.raiders) {
+        if (r.can) { beam("rgba(255,225,74,.6)", 4); cx.beginPath(); cx.moveTo(r.x, r.y); cx.lineTo(r.can.x, r.can.y); cx.stroke(); }
+        beam("#ff4fd8", 10); this.shape(r.x, r.y, r.h, [[10, 0], [-6, 7], [-2, 0], [-6, -7]]);
+      }
+      for (const tk of this.tanks) {
+        beam(tk.colour, 10);
+        this.shape(tk.x, tk.y, tk.h, [[9, 3], [9, -3], [5, -7], [-8, -7], [-8, 7], [5, 7]]);
+        this.shape(tk.x, tk.y, tk.h, [[14, 1], [14, -1], [2, -1], [2, 1]]);
+      }
+      beam("#ffffff", 10); cx.fillStyle = "#ffffff";
+      for (const p of this.shots) cx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- Armor Attack: a jeep among the city blocks, hunting tanks, a helicopter passing over -----
+  // Everything drives the streets between the blocks. The jeep heads for the nearest tank and fires along
+  // the street when they're in line; the tanks wander and shoot back the same way. Now and then a
+  // helicopter crosses the city overhead, its shadow sliding along below it.
+  const armor = {
+    name: "ARMOR ATTACK",
+    layout() {
+      const a = arena(14), n = W < 700 ? 4 : 5, m = 4;
+      this.a = a;
+      this.xs = Array.from({ length: n }, (_, i) => a.x0 + 14 + i * (a.w - 28) / (n - 1));
+      this.ys = Array.from({ length: m }, (_, j) => a.y0 + 14 + j * (a.h - 28) / (m - 1));
+      this.jeep = this.unit(0, m - 1);
+      this.tanks = [this.unit(n - 1, 0), this.unit(n - 2, 1)];
+      this.shots = []; this.sparks = []; this.heli = null; this.heliWait = 3;
+    },
+    unit(i, j) { return { i, j, ni: i, nj: j, k: 1, alive: true, wait: 0, fire: 1 }; },
+    start() { if (!this.jeep) this.layout(); },
+    pos(u) { const k = u.k; return [this.xs[u.i] + (this.xs[u.ni] - this.xs[u.i]) * k, this.ys[u.j] + (this.ys[u.nj] - this.ys[u.j]) * k]; },
+    // Pick the next crossing: toward a goal if there is one, else anywhere but back.
+    route(u, goal) {
+      const opts = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([di, dj]) => [u.ni + di, u.nj + dj])
+        .filter(([i, j]) => i >= 0 && j >= 0 && i < this.xs.length && j < this.ys.length);
+      let best = opts[Math.floor(rand(0, opts.length))];
+      if (goal) best = opts.sort((p, q) => Math.abs(p[0] - goal[0]) + Math.abs(p[1] - goal[1]) - Math.abs(q[0] - goal[0]) - Math.abs(q[1] - goal[1]) + rand(-.5, .5))[0];
+      else { const back = opts.filter(([i, j]) => !(i === u.i && j === u.j)); if (back.length) best = back[Math.floor(rand(0, back.length))]; }
+      u.i = u.ni; u.j = u.nj; [u.ni, u.nj] = best; u.k = 0;
+    },
+    shoot(u, tx, ty, from) {
+      const [x, y] = this.pos(u), d = Math.hypot(tx - x, ty - y) || 1;
+      this.shots.push({ x, y, vx: (tx - x) / d * 300, vy: (ty - y) / d * 300, life: 1.2, from });
+    },
+    step(dt) {
+      const units = [this.jeep, ...this.tanks];
+      for (const u of units) {
+        if (!u.alive) { u.wait -= dt; if (u.wait <= 0) { u.alive = true; } continue; }
+        const len = Math.hypot(this.xs[u.ni] - this.xs[u.i], this.ys[u.nj] - this.ys[u.j]) || 1;
+        u.k += (u === this.jeep ? 95 : 45) * dt / len;
+        if (u.k >= 1) {
+          u.k = 1;
+          const goal = u === this.jeep ? (t => t && [t.ni, t.nj])(this.tanks.find(t => t.alive)) : null;
+          this.route(u, goal);
+        }
+        u.fire -= dt;
+      }
+      // Fire along a street when in line.
+      const [jx, jy] = this.pos(this.jeep);
+      for (const tk of this.tanks) {
+        if (!tk.alive || !this.jeep.alive) continue;
+        const [tx, ty] = this.pos(tk), inLine = Math.abs(tx - jx) < 4 || Math.abs(ty - jy) < 4;
+        if (!inLine) continue;
+        if (this.jeep.fire <= 0) { this.jeep.fire = .5; this.shoot(this.jeep, tx, ty, "jeep"); }
+        if (tk.fire <= 0 && Math.random() < .5) { tk.fire = rand(1.2, 2); this.shoot(tk, jx, jy, "tank"); }
+      }
+      for (let i = this.shots.length - 1; i >= 0; i--) {
+        const p = this.shots[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        const targets = p.from === "jeep" ? this.tanks : [this.jeep];
+        const hit = targets.find(u => u.alive && (([x, y]) => Math.hypot(x - p.x, y - p.y) < 10)(this.pos(u)));
+        if (hit) {
+          const [x, y] = this.pos(hit);
+          sparkBurst(this.sparks, x, y, hit === this.jeep ? 16 : 26, 120, hit === this.jeep ? "92,225,255" : "114,255,143");
+          hit.alive = false; hit.wait = hit === this.jeep ? 1.5 : 3; p.life = 0;
+          if (hit !== this.jeep) { hit.i = hit.ni = Math.floor(rand(0, this.xs.length)); hit.j = hit.nj = 0; hit.k = 1; }
+          else { hit.i = hit.ni = 0; hit.j = hit.nj = this.ys.length - 1; hit.k = 1; }
+        }
+        if (p.life <= 0) this.shots.splice(i, 1);
+      }
+      // The helicopter.
+      const a = this.a;
+      if (!this.heli) { this.heliWait -= dt; if (this.heliWait <= 0) { const l = Math.random() < .5; this.heli = { x: l ? a.x0 - 30 : a.x1 + 30, y: rand(a.y0 + 30, a.y1 - 30), vx: l ? 90 : -90, vy: rand(-20, 20) }; } }
+      else {
+        const h = this.heli; h.x += h.vx * dt; h.y += h.vy * dt;
+        if (h.x < a.x0 - 40 || h.x > a.x1 + 40) { this.heli = null; this.heliWait = rand(4, 8); }
+      }
+    },
+    vehicle(u, colour, tank) {
+      if (!u.alive) return;
+      const [x, y] = this.pos(u), h = Math.atan2(this.ys[u.nj] - this.ys[u.j], this.xs[u.ni] - this.xs[u.i]) || 0;
+      const c = Math.cos(h), n = Math.sin(h), P = (f, s) => [x + c * f - n * s, y + n * f + c * s];
+      beam(colour, 10); cx.lineWidth = 1.5;
+      cx.beginPath();
+      const body = tank ? [[9, 6], [-9, 6], [-9, -6], [9, -6]] : [[7, 4], [-7, 4], [-7, -4], [7, -4]];
+      body.forEach((p, i) => cx[i ? "lineTo" : "moveTo"](...P(...p))); cx.closePath();
+      if (tank) { cx.moveTo(...P(4, 3)); cx.lineTo(...P(-4, 3)); cx.lineTo(...P(-4, -3)); cx.lineTo(...P(4, -3)); cx.closePath(); cx.moveTo(...P(4, 0)); cx.lineTo(...P(15, 0)); }
+      else { cx.moveTo(...P(2, 4)); cx.lineTo(...P(2, -4)); cx.moveTo(...P(-3, 0)); cx.lineTo(...P(-10, 0)); }
+      cx.stroke();
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const { xs, ys } = this, gap = 13;
+      // The blocks between the streets, with a roof line inside each.
+      beam("rgba(213,227,238,.85)", 6); cx.lineWidth = 1.3;
+      cx.beginPath();
+      for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+        const x0 = xs[i] + gap, x1 = xs[i + 1] - gap, y0 = ys[j] + gap, y1 = ys[j + 1] - gap;
+        if (x1 - x0 < 10 || y1 - y0 < 10) continue;
+        cx.rect(x0, y0, x1 - x0, y1 - y0);
+        if ((i + j) % 2) { cx.moveTo(x0 + 6, y0 + 6); cx.lineTo(x1 - 6, y1 - 6); cx.moveTo(x1 - 6, y0 + 6); cx.lineTo(x0 + 6, y1 - 6); }
+        else cx.rect(x0 + 6, y0 + 6, x1 - x0 - 12, y1 - y0 - 12);
+      }
+      cx.stroke();
+      this.vehicle(this.jeep, "#5ce1ff", false);
+      for (const tk of this.tanks) this.vehicle(tk, "#72ff8f", true);
+      beam("#ffffff", 10); cx.fillStyle = "#ffffff";
+      for (const p of this.shots) cx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      const h = this.heli;
+      if (h) {
+        beam("rgba(0,0,0,0)", 0); cx.strokeStyle = "rgba(213,227,238,.25)"; cx.lineWidth = 1;
+        cx.beginPath(); cx.ellipse(h.x + 18, h.y + 22, 10, 5, 0, 0, Math.PI * 2); cx.stroke();
+        beam("#ffb347", 12); cx.lineWidth = 1.5;
+        const dir = Math.sign(h.vx);
+        cx.beginPath(); cx.ellipse(h.x, h.y, 10, 6, 0, 0, Math.PI * 2);
+        cx.moveTo(h.x - dir * 10, h.y); cx.lineTo(h.x - dir * 26, h.y); cx.moveTo(h.x - dir * 26, h.y - 5); cx.lineTo(h.x - dir * 26, h.y + 5);
+        const r = t * 25;
+        cx.moveTo(h.x + Math.cos(r) * 22, h.y + Math.sin(r) * 22); cx.lineTo(h.x - Math.cos(r) * 22, h.y - Math.sin(r) * 22);
+        cx.moveTo(h.x + Math.cos(r + 1.57) * 22, h.y + Math.sin(r + 1.57) * 22); cx.lineTo(h.x - Math.cos(r + 1.57) * 22, h.y - Math.sin(r + 1.57) * 22);
+        cx.stroke();
+      }
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- Space Duel: two ships on a tether, spinning through tumbling shapes -----
+  // The pair turns about its middle as it drifts across the field, each ship aiming at the shape nearest
+  // to it. Big shapes split into two smaller ones when they're hit; small ones burst. More keep tumbling in.
+  const DUEL_SHAPES = {
+    cube: { v: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]],
+            e: [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]] },
+    diamond: { v: [[0, -1.4, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1.4, 0]],
+               e: [[0, 1], [0, 2], [0, 3], [0, 4], [5, 1], [5, 2], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4], [4, 1]] },
+    star: { v: [[0, 0, 1.2], [0, 0, -1.2], [1.2, 0, 0], [-1.2, 0, 0], [0, 1.2, 0], [0, -1.2, 0], [.4, .4, 0], [-.4, -.4, 0]],
+            e: [[0, 2], [2, 1], [1, 3], [3, 0], [0, 4], [4, 1], [1, 5], [5, 0], [2, 4], [4, 3], [3, 5], [5, 2]] },
+  };
+  const DUEL_COLOURS = ["#ff4fd8", "#ffe14a", "#72ff8f", "#ff4a4a", "#5c8cff"];
+  const spaceduel = {
+    name: "SPACE DUEL",
+    layout() {
+      const a = arena(18);
+      this.a = a;
+      this.pair = { x: a.x0 + a.w / 2, y: a.y0 + a.h / 2, vx: 18, vy: 12, spin: 0, L: Math.min(110, a.w * .2) };
+      this.guns = [{ h: 0, fire: 0, colour: "#5ce1ff" }, { h: Math.PI, fire: .3, colour: "#ffb347" }];
+      this.shapes = []; this.shots = []; this.sparks = [];
+      for (let i = 0; i < 5; i++) this.shapes.push(this.shape());
+    },
+    shape(x, y, size) {
+      const a = this.a, kinds = Object.keys(DUEL_SHAPES), ang = rand(0, 6.3);
+      if (x === undefined) { const left = Math.random() < .5; x = left ? a.x0 - 20 : a.x1 + 20; y = rand(a.y0, a.y1); }
+      return { x, y, vx: Math.cos(ang) * rand(15, 35), vy: Math.sin(ang) * rand(15, 35), size: size ?? rand(14, 20), kind: kinds[Math.floor(rand(0, 3))],
+               rx: rand(0, 6), ry: rand(0, 6), vrx: rand(.6, 1.6), vry: rand(.6, 1.6), colour: DUEL_COLOURS[Math.floor(rand(0, DUEL_COLOURS.length))] };
+    },
+    start() { if (!this.pair) this.layout(); },
+    ends() {
+      const p = this.pair, c = Math.cos(p.spin) * p.L / 2, s = Math.sin(p.spin) * p.L / 2;
+      return [[p.x + c, p.y + s], [p.x - c, p.y - s]];
+    },
+    step(dt) {
+      const a = this.a, p = this.pair;
+      p.spin += .9 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.x < a.x0 + p.L * .6 || p.x > a.x1 - p.L * .6) p.vx *= -1;
+      if (p.y < a.y0 + p.L * .6 || p.y > a.y1 - p.L * .6) p.vy *= -1;
+      for (const s of this.shapes) {
+        s.x += s.vx * dt; s.y += s.vy * dt; s.rx += s.vrx * dt; s.ry += s.vry * dt;
+        if (s.x < a.x0 - 30) s.x = a.x1 + 25; if (s.x > a.x1 + 30) s.x = a.x0 - 25;
+        if (s.y < a.y0 - 30) s.y = a.y1 + 25; if (s.y > a.y1 + 30) s.y = a.y0 - 25;
+      }
+      if (this.shapes.length < (W < 700 ? 4 : 7) && Math.random() < dt * .8) this.shapes.push(this.shape());
+      this.ends().forEach(([x, y], i) => {
+        const g = this.guns[i];
+        const tgt = this.shapes.filter(s => s.x > a.x0 && s.x < a.x1).sort((m, n) => Math.hypot(m.x - x, m.y - y) - Math.hypot(n.x - x, n.y - y))[0];
+        if (!tgt) return;
+        const d = Math.hypot(tgt.x - x, tgt.y - y), lead = d / 300;
+        const want = Math.atan2(tgt.y + tgt.vy * lead - y, tgt.x + tgt.vx * lead - x);
+        g.h += Math.max(-4 * dt, Math.min(4 * dt, angleTo(g.h, want)));
+        g.fire -= dt;
+        if (g.fire <= 0 && Math.abs(angleTo(g.h, want)) < .1) {
+          g.fire = .45;
+          this.shots.push({ x, y, vx: Math.cos(g.h) * 300, vy: Math.sin(g.h) * 300, life: 1.1, colour: g.colour });
+        }
+      });
+      for (let i = this.shots.length - 1; i >= 0; i--) {
+        const q = this.shots[i]; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt;
+        const k = this.shapes.findIndex(s => Math.hypot(s.x - q.x, s.y - q.y) < s.size);
+        if (k >= 0) {
+          const s = this.shapes[k];
+          sparkBurst(this.sparks, s.x, s.y, s.size > 12 ? 10 : 18, 100, s.colour === "#ff4fd8" ? "255,79,216" : "255,225,74");
+          this.shapes.splice(k, 1);
+          if (s.size > 12) for (const side of [1, -1]) {
+            const c = this.shape(s.x, s.y, s.size * .6); c.kind = s.kind; c.colour = s.colour;
+            c.vx = s.vx + q.vy / 300 * 40 * side; c.vy = s.vy - q.vx / 300 * 40 * side; this.shapes.push(c);
+          }
+          q.life = 0;
+        }
+        if (q.life <= 0) this.shots.splice(i, 1);
+      }
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      drawStars(t, 1);
+      cx.lineWidth = 1.5;
+      for (const s of this.shapes) {
+        const m = DUEL_SHAPES[s.kind], cy = Math.cos(s.ry), sy = Math.sin(s.ry), cxr = Math.cos(s.rx), sxr = Math.sin(s.rx);
+        const pts = m.v.map(([x, y, z]) => {
+          const x1 = x * cy + z * sy, z1 = -x * sy + z * cy, y1 = y * cxr - z1 * sxr;
+          return [s.x + x1 * s.size * .7, s.y + y1 * s.size * .7];
+        });
+        beam(s.colour, 10);
+        cx.beginPath(); for (const [i, j] of m.e) { cx.moveTo(...pts[i]); cx.lineTo(...pts[j]); } cx.stroke();
+      }
+      const [[x1, y1], [x2, y2]] = this.ends();
+      beam("rgba(213,227,238,.7)", 6); cx.lineWidth = 1;
+      cx.setLineDash([4, 5]); cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke(); cx.setLineDash([]);
+      [[x1, y1], [x2, y2]].forEach(([x, y], i) => {
+        const g = this.guns[i], c = Math.cos(g.h), n = Math.sin(g.h), P = (f, s) => [x + c * f - n * s, y + n * f + c * s];
+        beam(g.colour, 12); cx.lineWidth = 1.6;
+        cx.beginPath(); [[11, 0], [-6, 7], [-3, 0], [-6, -7]].forEach((p, k) => cx[k ? "lineTo" : "moveTo"](...P(...p))); cx.closePath(); cx.stroke();
+      });
+      cx.lineWidth = 2;
+      for (const q of this.shots) { beam(q.colour, 10); cx.beginPath(); cx.moveTo(q.x, q.y); cx.lineTo(q.x - q.vx * .02, q.y - q.vy * .02); cx.stroke(); }
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // A small 3D camera for the first-person scenes below: x across, y up, z ahead, turned by yaw.
+  function camera3(cxs, cys, F, yaw, eyeX, eyeY, eyeZ) {
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    return (x, y, z) => {
+      const dx = x - eyeX, dz = z - eyeZ, rx = dx * c - dz * s, rz = dx * s + dz * c;
+      return rz < .5 ? null : [cxs + rx / rz * F, cys - (y - eyeY) / rz * F, rz];
+    };
+  }
+  function edges3(cam, pts, list) {
+    const p = pts.map(v => cam(...v));
+    cx.beginPath();
+    for (const [i, j] of list) if (p[i] && p[j]) { cx.moveTo(p[i][0], p[i][1]); cx.lineTo(p[j][0], p[j][1]); }
+    cx.stroke();
+  }
+
+  // ----- Starglider: a wireframe run over a plain, walkers below and the great bird overhead -----
+  // The fighter flies on over a grid plain dotted with pylons. Walkers stride across it; the fighter swings
+  // toward each in turn and burns it down with twin lasers. High above, a great wireframe bird beats its
+  // way across the sky.
+  const starglider = {
+    name: "STARGLIDER",
+    layout() {
+      const a = arena(0);
+      this.cxs = a.x0 + a.w / 2; this.horizon = H * .45; this.F = Math.min(a.w, H) * .9;
+      this.reset();
+    },
+    reset() {
+      this.z = 0; this.x = 0; this.yaw = 0;
+      this.pylons = Array.from({ length: 10 }, (_, i) => ({ x: rand(-60, 60), z: 20 + i * 14 }));
+      this.walkers = Array.from({ length: 3 }, (_, i) => this.walker(40 + i * 30));
+      this.bird = { t: 0 }; this.laser = 0; this.sparks = []; this.bits = [];
+    },
+    walker(z) { return { x: rand(-30, 30), z, vx: rand(-4, 4), step: rand(0, 6), hp: 1 }; },
+    start() { if (!this.pylons) this.layout(); },
+    step(dt) {
+      this.z += 12 * dt; this.bird.t += dt;
+      for (const p of this.pylons) if (p.z < this.z + 2) { p.z += 140; p.x = this.x + rand(-60, 60); }
+      for (const w of this.walkers) {
+        w.x += w.vx * dt; w.step += dt * 3;
+        if (w.z < this.z + 3) Object.assign(w, this.walker(this.z + rand(60, 90)));
+      }
+      // Swing toward the nearest walker ahead and fire when it's in the sights.
+      const tgt = this.walkers.filter(w => w.z - this.z > 8).sort((a, b) => a.z - b.z)[0];
+      if (tgt) {
+        const want = Math.atan2(tgt.x - this.x, tgt.z - this.z) * .9;
+        this.yaw += Math.max(-.5 * dt, Math.min(.5 * dt, want - this.yaw));
+        this.x += Math.sin(this.yaw) * 12 * dt;
+        if (Math.abs(want - this.yaw) < .03 && tgt.z - this.z < 45 && this.laser <= 0) {
+          this.laser = .35;
+          const cam = this.cam();
+          const p = cam(tgt.x, 1.6, tgt.z);
+          if (p) {
+            this.zap = p;
+            sparkBurst(this.sparks, p[0], p[1], 20, 120, "114,255,143");
+            for (let k = 0; k < 8; k++) this.bits.push({ x: tgt.x, y: 1.6, z: tgt.z, vx: rand(-3, 3), vy: rand(2, 6), vz: rand(-3, 3), a: rand(0, 6), life: 1.4 });
+          }
+          Object.assign(tgt, this.walker(this.z + rand(70, 100)));
+        }
+      }
+      this.laser -= dt;
+      for (let i = this.bits.length - 1; i >= 0; i--) {
+        const b = this.bits[i]; b.vy -= 9 * dt; b.x += b.vx * dt; b.y = Math.max(0, b.y + b.vy * dt); b.z += b.vz * dt; b.a += dt * 6;
+        if ((b.life -= dt) <= 0) this.bits.splice(i, 1);
+      }
+    },
+    cam() { return camera3(this.cxs, this.horizon, this.F, this.yaw, this.x, 3, this.z); },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      drawStars(t, .44);
+      const cam = this.cam();
+      // The plain: lines running ahead and across, from the horizon in.
+      beam("rgba(92,140,255,.5)", 0); cx.lineWidth = 1;
+      cx.beginPath();
+      const gx0 = Math.floor((this.x - 80) / 8) * 8, gz0 = Math.floor(this.z / 8) * 8;
+      for (let x = gx0; x <= this.x + 80; x += 8) { const a = cam(x, 0, this.z + 1), b = cam(x, 0, this.z + 120); if (a && b) { cx.moveTo(...a.slice(0, 2)); cx.lineTo(...b.slice(0, 2)); } }
+      for (let z = gz0 + 8; z <= this.z + 120; z += 8) { const a = cam(this.x - 90, 0, z), b = cam(this.x + 90, 0, z); if (a && b) { cx.moveTo(...a.slice(0, 2)); cx.lineTo(...b.slice(0, 2)); } }
+      cx.stroke();
+      beam("#5c8cff", 8); cx.lineWidth = 1.4;
+      cx.beginPath(); cx.moveTo(0, this.horizon); cx.lineTo(W, this.horizon); cx.stroke();
+      // Pylons: tall thin towers with a beacon.
+      beam("#ffb347", 10);
+      for (const p of this.pylons)
+        edges3(cam, [[p.x - .4, 0, p.z - .4], [p.x + .4, 0, p.z + .4], [p.x - .4, 0, p.z + .4], [p.x + .4, 0, p.z - .4], [p.x, 7, p.z]], [[0, 4], [1, 4], [2, 4], [3, 4]]);
+      // Walkers: a boxy body on four striding legs.
+      beam("#72ff8f", 10); cx.lineWidth = 1.5;
+      for (const w of this.walkers) {
+        const s = Math.sin(w.step) * .6, X = w.x, Z = w.z;
+        const v = [[X - 1, 2.2, Z - .7], [X + 1, 2.2, Z - .7], [X + 1, 2.2, Z + .7], [X - 1, 2.2, Z + .7],
+                   [X - 1, 3, Z - .7], [X + 1, 3, Z - .7], [X + 1, 3, Z + .7], [X - 1, 3, Z + .7], [X + 1.6, 2.8, Z],
+                   [X - .8 + s, 0, Z - .6], [X + .8 - s, 0, Z - .6], [X - .8 - s, 0, Z + .6], [X + .8 + s, 0, Z + .6]];
+        edges3(cam, v, [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7], [5, 8], [6, 8], [0, 9], [1, 10], [3, 11], [2, 12]]);
+      }
+      beam("#72ff8f", 10);
+      for (const b of this.bits) {
+        const c = Math.cos(b.a) * .6, s = Math.sin(b.a) * .6;
+        edges3(cam, [[b.x - c, b.y - s, b.z], [b.x + c, b.y + s, b.z]], [[0, 1]]);
+      }
+      // The great bird, wings beating as it crosses high up.
+      const bt = this.bird.t % 22, bx = this.x - 70 + bt * 7, bz = this.z + 70, by = 18 + Math.sin(bt * .4) * 2, flap = Math.sin(t * 3) * 3;
+      beam("#ff4fd8", 12); cx.lineWidth = 1.6;
+      edges3(cam, [[bx + 3, by, bz], [bx - 3, by, bz], [bx, by + .3, bz - 6], [bx, by + .3, bz + 6], [bx - 1, by + flap, bz - 9], [bx - 1, by + flap, bz + 9], [bx + 5, by - .5, bz], [bx - 5, by + .8, bz - 1], [bx - 5, by + .8, bz + 1]],
+        [[0, 1], [0, 2], [1, 2], [0, 3], [1, 3], [2, 4], [1, 4], [3, 5], [1, 5], [0, 6], [1, 7], [1, 8], [7, 8]]);
+      // Twin lasers from the lower corners to the target, and the sights.
+      if (this.laser > .15 && this.zap) {
+        beam("#ff4a4a", 14); cx.lineWidth = 2;
+        const a = arena(0);
+        cx.beginPath(); cx.moveTo(a.x0 + 20, H); cx.lineTo(this.zap[0], this.zap[1]); cx.moveTo(W - 20, H); cx.lineTo(this.zap[0], this.zap[1]); cx.stroke();
+      }
+      beam("#ffffff", 8); cx.lineWidth = 1.2;
+      const sy = this.horizon + 24;
+      cx.beginPath(); cx.moveTo(this.cxs - 18, sy); cx.lineTo(this.cxs - 6, sy); cx.moveTo(this.cxs + 6, sy); cx.lineTo(this.cxs + 18, sy);
+      cx.moveTo(this.cxs, sy - 14); cx.lineTo(this.cxs, sy - 5); cx.moveTo(this.cxs, sy + 5); cx.lineTo(this.cxs, sy + 14); cx.stroke();
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
+  // ----- I, Robot: a little robot turning the tiles of a stepped world, an eye watching from above -----
+  // Drawn in flat-shaded filled polygons, the way the cabinet was. The world turns slowly. The robot hops
+  // from block to block (never up more than a step), turning each red top blue; when every top is blue the
+  // world is built again. The eye above follows the robot and blinks.
+  const irobot = {
+    name: "I, ROBOT",
+    layout() {
+      const a = arena(10);
+      this.cxs = a.x0 + a.w / 2; this.cys = a.y0 + a.h * .58; this.S = Math.min(a.w, a.h) * .075;
+      this.build();
+    },
+    build() {
+      const n = this.n = 7;
+      this.hgt = []; this.blue = [];
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const d = Math.max(Math.abs(i - 3), Math.abs(j - 3));
+        this.hgt.push(Math.max(0, 3 - d + (Math.random() < .25 ? 1 : 0)));
+        this.blue.push(false);
+      }
+      this.bot = { i: 0, j: 0, fi: 0, fj: 0, k: 1 };
+      this.blue[0] = true; this.yaw = this.yaw ?? .6; this.blink = 0; this.done = 0;
+    },
+    start() { if (!this.hgt) this.layout(); },
+    H(i, j) { return this.hgt[j * this.n + i]; },
+    step(dt) {
+      this.yaw += .12 * dt;
+      this.blink -= dt; if (this.blink < -rand(2, 5)) this.blink = .18;
+      if (this.done > 0) { this.done -= dt; if (this.done <= 0) this.build(); return; }
+      const b = this.bot;
+      b.k += dt * 2.6;
+      if (b.k < 1) return;
+      b.k = 1; b.fi = b.i; b.fj = b.j;
+      // The next block: a reachable neighbour, red ones first, otherwise toward the nearest red one.
+      const n = this.n, h = this.H(b.i, b.j);
+      const next = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([di, dj]) => [b.i + di, b.j + dj])
+        .filter(([i, j]) => i >= 0 && j >= 0 && i < n && j < n && this.H(i, j) - h <= 1);
+      const reds = [];
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (!this.blue[j * n + i]) reds.push([i, j]);
+      if (!reds.length) { this.done = 2; return; }
+      const near = ([i, j]) => Math.min(...reds.map(([ri, rj]) => Math.abs(ri - i) + Math.abs(rj - j)));
+      next.sort((p, q) => near(p) - near(q) + rand(-.3, .3));
+      [b.i, b.j] = next[0]; b.k = 0;
+      this.blue[b.j * n + b.i] = true;
+    },
+    // World to screen: the grid turned by yaw and tilted toward us.
+    P(x, y, z) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw), rx = x * c - z * s, rz = x * s + z * c, S = this.S;
+      return [this.cxs + rx * S, this.cys + rz * S * .5 - y * S * .75, rz];
+    },
+    poly(pts, fill, edge) {
+      cx.beginPath(); pts.forEach(([x, y], i) => cx[i ? "lineTo" : "moveTo"](x, y)); cx.closePath();
+      cx.shadowBlur = 0; cx.fillStyle = fill; cx.fill();
+      cx.strokeStyle = edge; cx.lineWidth = 1; cx.stroke();
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const n = this.n, o = (n - 1) / 2;
+      // Blocks, back to front.
+      const cells = [];
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cells.push([i, j, this.P(i - o, 0, j - o)[2]]);
+      cells.sort((a, b) => a[2] - b[2]);
+      const b = this.bot;
+      for (const [i, j] of cells) {
+        const h = this.H(i, j) * .8 + .4, x0 = i - o - .5, z0 = j - o - .5;
+        const top = [[x0, h, z0], [x0 + 1, h, z0], [x0 + 1, h, z0 + 1], [x0, h, z0 + 1]].map(v => this.P(...v));
+        const base = [[x0, 0, z0], [x0 + 1, 0, z0], [x0 + 1, 0, z0 + 1], [x0, 0, z0 + 1]].map(v => this.P(...v));
+        // The two sides facing us: those whose bottom edge is nearer than the block's middle.
+        for (let k = 0; k < 4; k++) {
+          const a = base[k], c = base[(k + 1) % 4];
+          if ((a[2] + c[2]) / 2 < this.P(i - o, 0, j - o)[2]) continue;
+          const shade = k % 2 ? "#6a1c2c" : "#4a1220";
+          this.poly([top[k], top[(k + 1) % 4], c, a], shade, "#ff4a4a");
+        }
+        const blue = this.blue[j * n + i];
+        this.poly(top, blue ? "#1d3a8f" : "#b0283c", blue ? "#5c8cff" : "#ff8a8a");
+        // The robot, drawn as it stands on (or hops between) its blocks.
+        if (i === b.i && j === b.j) {
+          const k = b.k, fx = b.fi + (b.i - b.fi) * k - o, fz = b.fj + (b.j - b.fj) * k - o;
+          const hy = (this.H(b.fi, b.fj) + (this.H(b.i, b.j) - this.H(b.fi, b.fj)) * k) * .8 + .4 + Math.sin(k * Math.PI) * .7;
+          const foot = this.P(fx, hy, fz), S = this.S;
+          cx.shadowBlur = 0;
+          cx.fillStyle = "#ffe14a"; cx.strokeStyle = "#fff6c0"; cx.lineWidth = 1;
+          cx.beginPath(); cx.rect(foot[0] - S * .18, foot[1] - S * .75, S * .36, S * .5); cx.fill(); cx.stroke();
+          cx.beginPath(); cx.arc(foot[0], foot[1] - S * .92, S * .17, 0, Math.PI * 2); cx.fill(); cx.stroke();
+          cx.strokeStyle = "#ffe14a"; cx.lineWidth = 2;
+          cx.beginPath(); cx.moveTo(foot[0] - S * .1, foot[1] - S * .25); cx.lineTo(foot[0] - S * .12, foot[1]); cx.moveTo(foot[0] + S * .1, foot[1] - S * .25); cx.lineTo(foot[0] + S * .12, foot[1]); cx.stroke();
+          this.botAt = foot;
+        }
+      }
+      // The eye: a lens that tracks the robot, and closes now and then.
+      const ex = this.cxs, ey = this.cys - this.S * 5.2, ew = this.S * 1.6, open = this.blink > 0 ? .1 : 1;
+      cx.shadowBlur = 0;
+      cx.fillStyle = "#e8eef5"; cx.strokeStyle = "#ff4fd8"; cx.lineWidth = 2;
+      cx.beginPath(); cx.ellipse(ex, ey, ew, ew * .45 * open, 0, 0, Math.PI * 2); cx.fill(); cx.stroke();
+      if (open > .5) {
+        const [rx, ry] = this.botAt ?? [ex, ey + 50], d = Math.hypot(rx - ex, ry - ey) || 1;
+        const px = ex + (rx - ex) / d * ew * .4, py = ey + (ry - ey) / d * ew * .15;
+        cx.fillStyle = "#c2185b"; cx.beginPath(); cx.arc(px, py, ew * .3, 0, Math.PI * 2); cx.fill();
+        cx.fillStyle = "#14020a"; cx.beginPath(); cx.arc(px, py, ew * .14, 0, Math.PI * 2); cx.fill();
+      }
+      if (this.done > 0) {
+        cx.fillStyle = `rgba(92,140,255,${.3 * Math.sin(this.done * 6) ** 2})`; cx.fillRect(arena(0).x0, 0, W, H);
+      }
+    },
+  };
+
+  // ----- Star Trek: a starship's viewscreen and its scanner, raiders closing in -----
+  // The main view looks ahead through a moving star field; raiders come out of the distance, turning and
+  // firing as they close. The ship swings onto the nearest, phasers from both lower corners, or sends a
+  // torpedo at one that's farther off. The round scanner below shows everything from above.
+  const startrek = {
+    name: "STAR TREK",
+    layout() {
+      const a = arena(14);
+      this.a = a; this.cxs = a.x0 + a.w * .5; this.cys = a.y0 + a.h * .42; this.F = Math.min(a.w, a.h) * 1.1;
+      this.R = Math.min(56, a.h * .17); this.sx = a.x1 - this.R - 6; this.sy = a.y1 - this.R - 22;
+      this.heading = 0; this.raiders = []; this.bolts = []; this.sparks = []; this.bits = []; this.phaser = 0; this.torp = null; this.reload = 1;
+      this.field = Array.from({ length: 120 }, () => [rand(-60, 60), rand(-30, 30), rand(2, 80)]);
+      for (let i = 0; i < 3; i++) this.raiders.push(this.raider());
+    },
+    raider() { const ang = rand(0, 6.3), d = rand(40, 70); return { x: Math.sin(ang) * d, y: rand(-4, 4), z: Math.cos(ang) * d, yaw: rand(0, 6.3), fire: rand(1, 3) }; },
+    start() { if (!this.raiders) this.layout(); },
+    // Into the ship's own frame: z ahead along the heading.
+    rel(o) { const s = Math.sin(this.heading), c = Math.cos(this.heading); return [o.x * c - o.z * s, o.y, o.x * s + o.z * c]; },
+    step(dt) {
+      for (const f of this.field) { f[2] -= 14 * dt; if (f[2] < 1) { f[0] = rand(-60, 60); f[1] = rand(-30, 30); f[2] = 80; } }
+      for (const r of this.raiders) {
+        const d = Math.hypot(r.x, r.z);
+        // Close in, then circle.
+        const toUs = Math.atan2(-r.x, -r.z), want = d > 18 ? toUs : toUs + 1.4;
+        r.yaw += Math.max(-1 * dt, Math.min(1 * dt, angleTo(r.yaw, want)));
+        r.x += Math.sin(r.yaw) * 9 * dt; r.z += Math.cos(r.yaw) * 9 * dt;
+        r.fire -= dt;
+        if (r.fire <= 0 && d < 45) { r.fire = rand(2, 4); this.bolts.push({ x: r.x, y: r.y, z: r.z, t: 0, from: { ...r } }); }
+      }
+      for (let i = this.bolts.length - 1; i >= 0; i--) { const b = this.bolts[i]; b.t += dt / 1.3; if (b.t >= 1) this.bolts.splice(i, 1); }
+      const tgt = this.raiders.slice().sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z))[0];
+      if (tgt) {
+        const want = Math.atan2(tgt.x, tgt.z);
+        this.heading += Math.max(-.9 * dt, Math.min(.9 * dt, angleTo(this.heading, want)));
+        const aimed = Math.abs(angleTo(this.heading, want)) < .04, d = Math.hypot(tgt.x, tgt.z);
+        this.reload -= dt;
+        if (aimed && this.reload <= 0) {
+          if (d < 30) { this.phaser = .45; this.kill(tgt); this.reload = 1.4; }
+          else if (!this.torp) { this.torp = { k: 0, tgt }; this.reload = 1.6; }
+        }
+      }
+      this.phaser -= dt;
+      if (this.torp) {
+        this.torp.k += dt / 1.1;
+        if (this.torp.k >= 1) { if (this.raiders.includes(this.torp.tgt)) this.kill(this.torp.tgt); this.torp = null; }
+      }
+      for (let i = this.bits.length - 1; i >= 0; i--) {
+        const b = this.bits[i]; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += dt * 5;
+        if ((b.life -= dt) <= 0) this.bits.splice(i, 1);
+      }
+      if (this.raiders.length < 3 && Math.random() < dt * .5) this.raiders.push(this.raider());
+    },
+    kill(r) {
+      const p = this.project(...this.rel(r));
+      if (p) { this.zap = p; sparkBurst(this.sparks, p[0], p[1], 26, 130, "255,79,216"); }
+      for (let k = 0; k < 10; k++) this.bits.push({ x: r.x, y: r.y, z: r.z, vx: rand(-4, 4), vy: rand(-4, 4), vz: rand(-4, 4), a: rand(0, 6), life: 1.2 });
+      this.raiders.splice(this.raiders.indexOf(r), 1);
+    },
+    project(x, y, z) { return z < .5 ? null : [this.cxs + x / z * this.F, this.cys - y / z * this.F, z]; },
+    model(r) {
+      // A raider of our own: a forward hull, a swept wing on each side and two engine pods.
+      const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
+      const local = [[0, 0, 2], [.7, 0, -.4], [-.7, 0, -.4], [0, .3, -.8], [2.4, -.2, -1.2], [-2.4, -.2, -1.2], [2.4, .4, -.8], [-2.4, .4, -.8], [0, -.5, -.6]];
+      return local.map(([x, y, z]) => this.rel({ x: r.x + x * c + z * s, y: r.y + y, z: r.z - x * s + z * c }));
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const a = this.a;
+      // The viewscreen's frame.
+      beam("rgba(92,225,255,.8)", 6); cx.lineWidth = 1.4;
+      cx.strokeRect(a.x0, a.y0, a.w, a.h * .84);
+      cx.save(); cx.beginPath(); cx.rect(a.x0, a.y0, a.w, a.h * .84); cx.clip();
+      cx.shadowBlur = 0;
+      for (const [x, y, z] of this.field) {
+        const p = this.project(x, y, z); if (!p) continue;
+        const k = 1 - z / 80; cx.fillStyle = `rgba(213,227,238,${k})`; cx.fillRect(p[0], p[1], 1 + k * 2, 1 + k * 2);
+      }
+      beam("#72ff8f", 10); cx.lineWidth = 1.5;
+      for (const r of this.raiders) {
+        const v = this.model(r).map(q => this.project(...q));
+        cx.beginPath();
+        for (const [i, j] of [[0, 1], [0, 2], [1, 2], [0, 3], [1, 3], [2, 3], [1, 4], [2, 5], [4, 6], [5, 7], [3, 6], [3, 7], [1, 8], [2, 8], [0, 8]])
+          if (v[i] && v[j]) { cx.moveTo(v[i][0], v[i][1]); cx.lineTo(v[j][0], v[j][1]); }
+        cx.stroke();
+      }
+      beam("#72ff8f", 8);
+      for (const b of this.bits) {
+        const [x, y, z] = this.rel(b), p = this.project(x, y, z); if (!p) continue;
+        const L = 8 / Math.max(1, z / 6);
+        cx.beginPath(); cx.moveTo(p[0] - Math.cos(b.a) * L, p[1] - Math.sin(b.a) * L); cx.lineTo(p[0] + Math.cos(b.a) * L, p[1] + Math.sin(b.a) * L); cx.stroke();
+      }
+      // Enemy bolts, swelling as they come at us.
+      for (const b of this.bolts) {
+        const [x, y, z] = this.rel(b.from), p = this.project(x * (1 - b.t), y * (1 - b.t), Math.max(.6, z * (1 - b.t)));
+        if (!p) continue;
+        beam("#ff4a4a", 14); cx.lineWidth = 1.6;
+        const r = 2 + b.t * 10;
+        cx.beginPath(); for (let k = 0; k < 6; k++) { const ang = k * Math.PI / 3 + t * 8; cx.moveTo(p[0], p[1]); cx.lineTo(p[0] + Math.cos(ang) * r, p[1] + Math.sin(ang) * r); } cx.stroke();
+      }
+      if (this.phaser > 0 && this.zap) {
+        beam("#ffb347", 16); cx.lineWidth = 2.4;
+        cx.beginPath(); cx.moveTo(a.x0 + 10, a.y0 + a.h * .84); cx.lineTo(...this.zap.slice(0, 2)); cx.moveTo(a.x1 - 10, a.y0 + a.h * .84); cx.lineTo(...this.zap.slice(0, 2)); cx.stroke();
+      }
+      if (this.torp && this.raiders.includes(this.torp.tgt)) {
+        const [x, y, z] = this.rel(this.torp.tgt), k = this.torp.k, p = this.project(x * k, y * k - 3 * (1 - k), Math.max(.8, z * k + 1));
+        if (p) { beam("#ffffff", 16); cx.fillStyle = "#ffffff"; cx.beginPath(); cx.arc(p[0], p[1], 3 + 3 * (1 - k), 0, Math.PI * 2); cx.fill(); }
+      }
+      drawSparks(this.sparks, still ? 0 : dt);
+      cx.restore();
+      beam("#ffffff", 6); cx.lineWidth = 1;
+      cx.beginPath(); cx.moveTo(this.cxs - 12, this.cys); cx.lineTo(this.cxs + 12, this.cys); cx.moveTo(this.cxs, this.cys - 12); cx.lineTo(this.cxs, this.cys + 12); cx.stroke();
+      // The scanner: our ship in the middle, raiders as blips, the field of view marked.
+      const { sx, sy, R } = this;
+      beam("#5ce1ff", 8); cx.lineWidth = 1.3;
+      cx.beginPath(); cx.arc(sx, sy, R, 0, Math.PI * 2); cx.stroke();
+      cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(sx + Math.sin(-.5) * R, sy - Math.cos(-.5) * R); cx.moveTo(sx, sy); cx.lineTo(sx + Math.sin(.5) * R, sy - Math.cos(.5) * R); cx.stroke();
+      beam("#ffffff", 8); cx.beginPath(); cx.moveTo(sx, sy - 5); cx.lineTo(sx + 4, sy + 4); cx.lineTo(sx - 4, sy + 4); cx.closePath(); cx.stroke();
+      cx.fillStyle = "#72ff8f"; cx.shadowColor = "#72ff8f";
+      for (const r of this.raiders) {
+        const [x, , z] = this.rel(r), k = R / 75;
+        if (Math.hypot(x, z) * k < R - 3) cx.fillRect(sx + x * k - 2, sy - z * k - 2, 4, 4);
+      }
+    },
+  };
+
+  // ----- Frogger: a frog crossing a road and a river to the bays on the far bank -----
+  // Each hop is checked before it's made: on the road, nothing may be where the frog lands for a moment
+  // after; on the river, a log must be under it. If the way ahead isn't safe it waits or steps aside.
+  // Filling all the bays starts a new round.
+  const frogger = {
+    name: "FROGGER",
+    layout() {
+      const a = arena(12);
+      this.a = a; this.s = Math.floor(Math.min(a.h / 13, a.w / 13));
+      this.cols = Math.floor(a.w / this.s); this.ox = a.x0 + (a.w - this.cols * this.s) / 2; this.oy = a.y0 + (a.h - 13 * this.s) / 2;
+      const s = this.s, wcol = this.cols * s;
+      // Rows from the bottom: 0 start, 1-5 road, 6 verge, 7-11 river, 12 bays.
+      const lane = (row, n, len, speed, kind) => ({ row, speed: speed * s, kind, things: Array.from({ length: n }, (_, i) => ({ x: i * wcol / n + rand(0, s), len: len * s })) });
+      this.lanes = [lane(1, 3, 1.2, -1.6, "car"), lane(2, 3, 1.2, 1.2, "car"), lane(3, 2, 2.4, -.9, "truck"), lane(4, 3, 1.2, 2, "car"), lane(5, 2, 2.4, 1, "truck"),
+                    lane(7, 3, 3, 1, "log"), lane(8, 3, 2.2, -1.4, "log"), lane(9, 2, 4, 1.3, "log"), lane(10, 3, 2.6, -1, "log"), lane(11, 3, 3.2, 1.5, "log")];
+      this.bays = Array.from({ length: 5 }, (_, i) => ({ x: (i + .5) * wcol / 5, full: false }));
+      this.sparks = [];
+      this.newFrog();
+    },
+    newFrog() { this.frog = { x: this.cols * this.s / 2, row: 0, hop: null, wait: .4, dead: 0 }; },
+    start() { if (!this.lanes) this.layout(); },
+    laneAt(row) { return this.lanes.find(l => l.row === row); },
+    // Is x covered by something in this lane, t seconds from now?
+    covered(l, x, t, margin) {
+      const span = this.cols * this.s;
+      return l.things.some(o => {
+        const ox = wrap(o.x + l.speed * t, -o.len, span + o.len);
+        return x > ox - margin && x < ox + o.len + margin;
+      });
+    },
+    safe(row, x, t) {
+      if (x < this.s * .3 || x > this.cols * this.s - this.s * .3) return false;
+      const l = this.laneAt(row);
+      if (row === 12) return this.bays.some(b => !b.full && Math.abs(b.x - x) < this.s * .35);
+      if (!l) return true;
+      if (l.kind === "log") return this.covered(l, x, t, -this.s * .25) && this.covered(l, x + l.speed * .45, t + .45, -this.s * .25);
+      return !this.covered(l, x, t, this.s * .45) && !this.covered(l, x, t + .5, this.s * .45);
+    },
+    step(dt) {
+      const span = this.cols * this.s, f = this.frog;
+      for (const l of this.lanes) for (const o of l.things) o.x = wrap(o.x + l.speed * dt, -o.len, span + o.len);
+      if (f.dead > 0) { f.dead -= dt; if (f.dead <= 0) this.newFrog(); return; }
+      const l = this.laneAt(f.row);
+      if (l && l.kind === "log") f.x += l.speed * dt;
+      if (f.hop) {
+        f.hop.k += dt / .16;
+        if (f.hop.k >= 1) {
+          f.row = f.hop.row; f.x = f.hop.x; f.hop = null; f.wait = rand(.05, .25);
+          if (f.row === 12) {
+            const bay = this.bays.find(b => !b.full && Math.abs(b.x - f.x) < this.s * .5);
+            if (bay) { bay.full = true; sparkBurst(this.sparks, this.ox + bay.x, this.oy + .5 * this.s, 18, 90, "114,255,143"); }
+            if (this.bays.every(b => b.full)) this.bays.forEach(b => b.full = false);
+            this.newFrog();
+          }
+        }
+        return;
+      }
+      // Squashed or swept away?
+      const here = this.laneAt(f.row);
+      const lost = f.x < 0 || f.x > span || (here && (here.kind === "log" ? !this.covered(here, f.x, 0, 0) : this.covered(here, f.x, 0, this.s * .3)));
+      if (lost) { f.dead = 1; sparkBurst(this.sparks, this.ox + f.x, this.oy + (12 - f.row + .5) * this.s, 18, 90, here?.kind === "log" ? "92,225,255" : "255,74,74"); return; }
+      f.wait -= dt;
+      if (f.wait > 0) return;
+      const hopTo = (row, x) => { f.hop = { row, x, k: 0, from: [f.row, f.x] }; };
+      if (f.row < 12 && this.safe(f.row + 1, f.x, .16)) return hopTo(f.row + 1, f.x);
+      // Not yet: on a log, edge toward its middle; on land or road, step aside if this spot is getting dangerous.
+      if (here && here.kind === "log") {
+        const nearEdge = !this.covered(here, f.x + Math.sign(here.speed) * this.s, .2, 0);
+        if (nearEdge && this.covered(here, f.x - Math.sign(here.speed) * this.s, .2, -this.s * .2)) return hopTo(f.row, f.x - Math.sign(here.speed) * this.s);
+      } else if (here && !this.safe(f.row, f.x, .3)) {
+        for (const dx of [this.s, -this.s]) if (this.safe(f.row, f.x + dx, .2)) return hopTo(f.row, f.x + dx);
+        if (f.row > 0 && this.safe(f.row - 1, f.x, .16)) return hopTo(f.row - 1, f.x);
+      }
+      f.wait = .05;
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const { ox, oy, s, cols } = this, span = cols * s, Y = row => oy + (12 - row) * s;
+      cx.save(); cx.beginPath(); cx.rect(ox, oy - 2, span, 13 * s + 4); cx.clip();
+      // Banks, road lines and the far bank with its bays.
+      beam("rgba(114,255,143,.7)", 6); cx.lineWidth = 1.2;
+      cx.strokeRect(ox, Y(0), span, s); cx.strokeRect(ox, Y(6), span, s);
+      beam("rgba(213,227,238,.35)", 0); cx.setLineDash([10, 12]);
+      cx.beginPath(); for (let r = 2; r <= 5; r++) { cx.moveTo(ox, Y(r) + s); cx.lineTo(ox + span, Y(r) + s); } cx.stroke(); cx.setLineDash([]);
+      beam("rgba(92,140,255,.35)", 0);
+      cx.beginPath(); for (let r = 7; r <= 11; r++) for (let x = 0; x < span; x += 22) { const w = Math.sin(t * 2 + x * .1 + r) * 2; cx.moveTo(ox + x, Y(r) + s / 2 + w); cx.lineTo(ox + x + 8, Y(r) + s / 2 - w); } cx.stroke();
+      beam("#72ff8f", 8); cx.lineWidth = 1.4;
+      cx.beginPath(); cx.moveTo(ox, Y(12) + s);
+      for (const b of this.bays) { cx.lineTo(ox + b.x - s * .55, Y(12) + s); cx.lineTo(ox + b.x - s * .55, Y(12) + s * .15); cx.lineTo(ox + b.x + s * .55, Y(12) + s * .15); cx.lineTo(ox + b.x + s * .55, Y(12) + s); }
+      cx.lineTo(ox + span, Y(12) + s); cx.stroke();
+      // Traffic and logs.
+      for (const l of this.lanes) {
+        beam(l.kind === "log" ? "#ffb347" : l.kind === "truck" ? "#ff4fd8" : ["#5ce1ff", "#ffe14a", "#ff4a4a"][l.row % 3], 8);
+        cx.beginPath();
+        for (const o of l.things) {
+          const x = ox + o.x, y = Y(l.row);
+          if (l.kind === "log") { cx.roundRect(x, y + s * .18, o.len, s * .64, s * .3); cx.moveTo(x + o.len * .3, y + s * .5); cx.lineTo(x + o.len * .55, y + s * .5); }
+          else {
+            cx.rect(x, y + s * .2, o.len, s * .6);
+            const front = l.speed > 0 ? x + o.len - s * .35 : x + s * .1;
+            cx.rect(front, y + s * .3, s * .25, s * .4);
+          }
+        }
+        cx.stroke();
+      }
+      // The frog (and any frogs already home).
+      const frogAt = (x, y, k) => {
+        const r = s * .34;
+        beam("#72ff8f", 10); cx.lineWidth = 1.6;
+        cx.beginPath(); cx.ellipse(x, y, r * .7, r * .85, 0, 0, Math.PI * 2);
+        for (const side of [1, -1]) {
+          cx.moveTo(x + side * r * .5, y - r * .5); cx.lineTo(x + side * r * (1.1 + k * .3), y - r * (1 + k * .5));
+          cx.moveTo(x + side * r * .55, y + r * .4); cx.lineTo(x + side * r * 1.1, y + r * (.7 - k * .4)); cx.lineTo(x + side * r * .9, y + r * 1.1);
+        }
+        cx.stroke();
+        cx.fillStyle = "#ffffff"; cx.fillRect(x - r * .35 - 1, y - r * .6, 2.5, 2.5); cx.fillRect(x + r * .35 - 1, y - r * .6, 2.5, 2.5);
+      };
+      for (const b of this.bays) if (b.full) frogAt(ox + b.x, Y(12) + s * .6, 0);
+      const f = this.frog;
+      if (!f.dead) {
+        let x = f.x, y = Y(f.row) + s / 2, k = 0;
+        if (f.hop) { const [r0, x0] = f.hop.from; k = Math.sin(f.hop.k * Math.PI); x = x0 + (f.hop.x - x0) * f.hop.k; y = Y(r0) + s / 2 + (Y(f.hop.row) - Y(r0)) * f.hop.k; }
+        frogAt(ox + x, y, k);
+      }
+      drawSparks(this.sparks, still ? 0 : dt);
+      cx.restore();
+    },
+  };
+
+  // ----- Joust: riders on winged mounts over ledges and a lava pit -----
+  // Everyone flaps to fly and glides down between beats, wrapping round the sides. When two riders meet,
+  // the higher lance wins: the loser leaves an egg, which the hero rides over to collect, or which hatches
+  // a new rider if it's left too long. A hand reaches up out of the lava now and then.
+  const joust = {
+    name: "JOUST",
+    layout() {
+      const a = arena(10);
+      this.a = a; this.lava = a.y1 - 16;
+      const L = (fx, fy, fw) => ({ x: a.x0 + a.w * fx, y: a.y0 + a.h * fy, w: a.w * fw });
+      this.ledges = [L(0, .3, .22), L(.78, .3, .22), L(.38, .45, .26), L(0, .62, .18), L(.82, .62, .18), L(.25, .8, .5)];
+      this.hero = this.rider(a.x0 + a.w * .5, this.ledges[5].y, "#ffe14a", true);
+      this.foes = [this.rider(a.x0 + a.w * .1, this.ledges[0].y, "#ff4a4a"), this.rider(a.x0 + a.w * .9, this.ledges[1].y, "#ff4a4a"), this.rider(a.x0 + a.w * .5, this.ledges[2].y, "#5ce1ff")];
+      this.eggs = []; this.sparks = []; this.hand = 0; this.handWait = 5;
+    },
+    rider(x, y, colour, hero = false) { return { x, y: y - 14, vx: rand(-60, 60), vy: 0, colour, hero, flap: 0, face: 1, cool: 0, alt: rand(.25, .6) }; },
+    start() { if (!this.hero) this.layout(); },
+    ground(r) { return this.ledges.find(l => r.vy >= 0 && r.x > l.x - 4 && r.x < l.x + l.w + 4 && r.y + 14 >= l.y && r.y + 14 <= l.y + 8 + r.vy * .03); },
+    move(r, dt, tx, ty) {
+      const a = this.a;
+      r.vy += 260 * dt;
+      r.flap -= dt; r.cool -= dt;
+      if (r.y > ty && r.flap <= 0) { r.vy -= 150; r.flap = .22; }
+      const want = Math.max(-110, Math.min(110, (tx - r.x) * 1.4));
+      r.vx += Math.max(-140 * dt, Math.min(140 * dt, want - r.vx));
+      r.vy = Math.max(-200, Math.min(220, r.vy));
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      r.x = wrap(r.x, a.x0, a.w);
+      if (Math.abs(r.vx) > 8) r.face = Math.sign(r.vx);
+      const l = this.ground(r);
+      if (l) { r.y = l.y - 14; r.vy = 0; }
+      if (r.y < a.y0 + 10) { r.y = a.y0 + 10; r.vy = Math.abs(r.vy) * .5; }
+      if (r.y > this.lava - 10) { r.vy = -160; r.flap = .1; }
+    },
+    step(dt) {
+      const a = this.a, h = this.hero;
+      // The hero goes for the nearest egg, else gets above the nearest rider and drops on it.
+      const egg = this.eggs.filter(e => e.rest).sort((p, q) => Math.hypot(p.x - h.x, p.y - h.y) - Math.hypot(q.x - h.x, q.y - h.y))[0];
+      const foe = this.foes.slice().sort((p, q) => Math.hypot(p.x - h.x, p.y - h.y) - Math.hypot(q.x - h.x, q.y - h.y))[0];
+      if (egg) this.move(h, dt, egg.x, egg.y - 30);
+      else if (foe) this.move(h, dt, foe.x, Math.abs(foe.x - h.x) < 40 ? foe.y + 6 : foe.y - 40);
+      else this.move(h, dt, a.x0 + a.w / 2, a.y0 + a.h * .5);
+      for (const f of this.foes) this.move(f, dt, f.x + f.face * 120, a.y0 + a.h * f.alt);
+      // Meetings: the higher one wins.
+      for (const f of this.foes.slice()) {
+        if (Math.abs(f.x - h.x) > 22 || Math.abs(f.y - h.y) > 20 || h.cool > 0 || f.cool > 0) continue;
+        if (Math.abs(f.y - h.y) < 4) { h.vx = -h.vx - 40 * h.face; f.vx = -f.vx - 40 * f.face; h.cool = f.cool = .4; continue; }
+        const loser = f.y > h.y ? f : h;
+        sparkBurst(this.sparks, loser.x, loser.y, 20, 120, loser.hero ? "255,225,74" : "255,74,74");
+        if (loser === f) { this.foes.splice(this.foes.indexOf(f), 1); this.eggs.push({ x: f.x, y: f.y, vy: 0, rest: false, hatch: 6 }); }
+        else { h.x = a.x0 + a.w * .5; h.y = this.ledges[5].y - 14; h.vx = 0; h.vy = 0; h.cool = 1.5; }
+      }
+      for (let i = this.eggs.length - 1; i >= 0; i--) {
+        const e = this.eggs[i];
+        if (!e.rest) {
+          e.vy += 260 * dt; e.y += e.vy * dt;
+          const l = this.ledges.find(l => e.x > l.x && e.x < l.x + l.w && e.y + 5 >= l.y && e.y + 5 <= l.y + 10);
+          if (l) { e.y = l.y - 5; e.rest = true; }
+          if (e.y > this.lava) { this.eggs.splice(i, 1); continue; }
+        } else if ((e.hatch -= dt) <= 0) { this.foes.push(this.rider(e.x, e.y + 5, "#5ce1ff")); this.eggs.splice(i, 1); continue; }
+        if (Math.hypot(e.x - h.x, e.y - h.y) < 16) { sparkBurst(this.sparks, e.x, e.y, 10, 70, "255,255,255"); this.eggs.splice(i, 1); }
+      }
+      if (!this.foes.length && !this.eggs.length) this.foes.push(this.rider(a.x0 + 20, this.ledges[3].y, "#ff4a4a"), this.rider(a.x1 - 20, this.ledges[4].y, "#ff4a4a"));
+      this.handWait -= dt;
+      if (this.handWait <= 0) { this.hand += dt; if (this.hand > 2.4) { this.hand = 0; this.handWait = rand(5, 9); this.handX = rand(a.x0 + 30, a.x1 - 30); } }
+    },
+    // A rider of our own: a long-necked winged mount with a rider holding a lance.
+    mount(r, t) {
+      const f = r.face, x = r.x, y = r.y, up = r.flap > .1 || (Math.sin(t * 14) > 0 && r.vy < 0);
+      beam(r.colour, 10); cx.lineWidth = 1.5;
+      cx.beginPath();
+      cx.ellipse(x, y + 2, 10, 5, 0, 0, Math.PI * 2);
+      cx.moveTo(x + f * 8, y); cx.lineTo(x + f * 13, y - 8); cx.lineTo(x + f * 18, y - 7);
+      cx.moveTo(x - f * 9, y + 1); cx.lineTo(x - f * 15, y - 2);
+      cx.moveTo(x - 2, y); cx.lineTo(x - f * 6, up ? y - 13 : y + 9); cx.lineTo(x + f * 4, y);
+      cx.moveTo(x - 3, y + 6); cx.lineTo(x - 4, y + 14); cx.moveTo(x + 3, y + 6); cx.lineTo(x + 4, y + 14);
+      cx.stroke();
+      beam("#ffffff", 8);
+      cx.beginPath(); cx.moveTo(x, y - 3); cx.lineTo(x, y - 11); cx.arc(x, y - 14, 3, Math.PI / 2, Math.PI * 2.5);
+      cx.moveTo(x - f * 4, y - 7); cx.lineTo(x + f * 16, y - 9); cx.stroke();
+    },
+    draw(t, dt) {
+      if (!still) this.step(dt);
+      const a = this.a;
+      beam("#ffb347", 8); cx.lineWidth = 1.6;
+      cx.beginPath(); for (const l of this.ledges) { cx.rect(l.x, l.y, l.w, 6); } cx.stroke();
+      beam("#ff4a4a", 14); cx.lineWidth = 1.6;
+      cx.beginPath(); cx.moveTo(a.x0, this.lava);
+      for (let x = a.x0; x <= a.x1; x += 10) cx.lineTo(x, this.lava + Math.sin(t * 4 + x * .08) * 3);
+      cx.stroke();
+      if (this.hand > 0) {
+        const k = Math.sin(Math.min(1, this.hand / 2.4) * Math.PI), hx = this.handX, base = this.lava, top = base - 34 * k;
+        beam("#ff9a3a", 12); cx.lineWidth = 1.6;
+        cx.beginPath(); cx.moveTo(hx - 4, base); cx.lineTo(hx - 4, top + 8); cx.moveTo(hx + 4, base); cx.lineTo(hx + 4, top + 8);
+        for (let i = 0; i < 4; i++) { const fx = hx - 6 + i * 4; cx.moveTo(fx, top + 8); cx.lineTo(fx + (k > .8 ? 2 : -1), top); }
+        cx.stroke();
+      }
+      beam("#ffffff", 8); cx.lineWidth = 1.4;
+      for (const e of this.eggs) { cx.beginPath(); cx.ellipse(e.x, e.y, 4, 5.5, 0, 0, Math.PI * 2); cx.stroke(); }
+      for (const f of this.foes) this.mount(f, t);
+      if (this.hero.cool <= 0 || Math.sin(t * 20) > 0) this.mount(this.hero, t);
+      drawSparks(this.sparks, still ? 0 : dt);
+    },
+  };
+
   const scenes = [lander, asteroids, invaders, tempest, battlezone, castle, missiles, wars, pacman, qix, defender, tron, gravitar,
-    elite, tailgunner, redbaron, omegarace, blackwidow, majorhavoc, robotron, centipede, thrust, tetris];
+    elite, tailgunner, redbaron, omegarace, blackwidow, majorhavoc, robotron, centipede, thrust, tetris,
+    spacewar, quantum, starglider, irobot, galaga, ripoff, armor, spaceduel, startrek, pong, frogger, joust, breakout];
   // The scenes come round in a shuffled order: each plays once before any plays again, and the same one never
   // plays twice running, even across a reshuffle.
   let deck = [];
