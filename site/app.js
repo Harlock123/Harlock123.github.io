@@ -4623,7 +4623,7 @@
       const a = arena(16);
       this.a = a; this.cxS = a.x0 + a.w / 2; this.cyS = a.y0 + a.h / 2;
       this.R = Math.min(a.w, a.h) / 2;
-      this.GM = .14 * this.R ** 3;
+      this.GM = .09 * this.R ** 3;
       this.reset();
     },
     reset() {
@@ -4657,8 +4657,16 @@
           want = Math.atan2(ry, rx) + .6 * Math.sign(rx * s.vy - ry * s.vx || 1);
           s.thrust = Math.abs(angleTo(s.a, want)) < .6;
         } else {
-          const d = Math.hypot(foe.x - s.x, foe.y - s.y), lead = d / 220;
-          want = Math.atan2(foe.y + (foe.vy - s.vy) * lead - s.y, foe.x + (foe.vx - s.vx) * lead - s.x);
+          // Torpedoes fly straight at 220 on top of the ship's own velocity, but the foe's orbit
+          // bends under gravity: run its path forward until a torpedo could meet it.
+          let fx = foe.x, fy = foe.y, fvx = foe.vx, fvy = foe.vy, aimX = fx - s.x, aimY = fy - s.y;
+          for (let k = 1, h = 1 / 30; k <= 72; k++) {
+            const [gx, gy] = this.pull(fx, fy);
+            fvx += gx * h; fvy += gy * h; fx += fvx * h; fy += fvy * h;
+            const ox = fx - s.x - s.vx * k * h, oy = fy - s.y - s.vy * k * h;
+            if (Math.hypot(ox, oy) <= 220 * k * h + 12) { aimX = ox; aimY = oy; break; }
+          }
+          want = Math.atan2(aimY, aimX);
           s.thrust = Math.hypot(s.vx, s.vy) < Math.sqrt(this.GM / Math.max(r, 1)) * .7;
         }
         s.a += Math.max(-3 * dt, Math.min(3 * dt, angleTo(s.a, want)));
@@ -4667,16 +4675,21 @@
         if (s.thrust) { s.vx += Math.cos(s.a) * 70 * dt; s.vy += Math.sin(s.a) * 70 * dt; }
         s.x = wrap(s.x + s.vx * dt, a.x0, a.w); s.y = wrap(s.y + s.vy * dt, a.y0, a.h);
         s.fire -= dt;
-        if (foe.alive && s.fire <= 0 && Math.abs(angleTo(s.a, want)) < .12 && r > R * .3) {
-          s.fire = rand(.7, 1.3);
-          this.torps.push({ x: s.x + Math.cos(s.a) * 12, y: s.y + Math.sin(s.a) * 12, vx: s.vx + Math.cos(s.a) * 220, vy: s.vy + Math.sin(s.a) * 220, life: 2.4, from: s });
+        if (foe.alive && s.fire <= 0 && Math.abs(angleTo(s.a, want)) < .05 && r > R * .3) {
+          const sa = s.a + rand(-.22, .22), tvx = s.vx + Math.cos(sa) * 220, tvy = s.vy + Math.sin(sa) * 220;  // a gunner's wobble
+          // Hold fire when the shot's straight path would cross the star before reaching the foe.
+          const tv2 = tvx * tvx + tvy * tvy, reach = Math.hypot(foe.x - s.x, foe.y - s.y) / Math.sqrt(tv2);
+          const tc = Math.max(0, Math.min(reach, ((this.cxS - s.x) * tvx + (this.cyS - s.y) * tvy) / tv2));
+          if (Math.hypot(s.x + tvx * tc - this.cxS, s.y + tvy * tc - this.cyS) > R * .15) {
+            s.fire = rand(.7, 1.3);
+            this.torps.push({ x: s.x + Math.cos(sa) * 12, y: s.y + Math.sin(sa) * 12, vx: tvx, vy: tvy, life: 2.4, from: s });
+          } else s.fire = .2;
         }
         if (r < R * .07) this.boom(s);
       }
       for (let i = this.torps.length - 1; i >= 0; i--) {
         const p = this.torps[i];
-        const [gx, gy] = this.pull(p.x, p.y);
-        p.vx += gx * dt; p.vy += gy * dt;
+        // As in the 1962 original, torpedoes fly straight: the star's gravity acts on ships only.
         p.x = wrap(p.x + p.vx * dt, a.x0, a.w); p.y = wrap(p.y + p.vy * dt, a.y0, a.h);
         p.life -= dt;
         const hit = this.ships.find(s => s.alive && s !== p.from && Math.hypot(s.x - p.x, s.y - p.y) < 10);
