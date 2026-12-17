@@ -72,7 +72,9 @@ star castle's rotating rings, missiles falling on cities with counter-missiles b
 wireframe trench run to an exhaust port, among others (Pac-Man, Qix, Defender, Tron, Gravitar, Elite, Tailgunner,
 Red Baron, Omega Race, Black Widow, Major Havoc, Robotron, Centipede, Thrust, Tetris, Spacewar!, Quantum,
 Starglider, I, Robot, Galaga, Rip Off, Armor Attack, Space Duel, Star Trek, Pong, Frogger, Joust and Breakout). Each is an object in the `scenes` list with `layout`, `start` and `draw`, so another
-can be added alongside them. A visitor who prefers reduced motion sees one still frame.
+can be added alongside them. A scene that projects 3D lines draws them with `seg2`, which cuts each line to the canvas first: lines
+projected from close to the camera can reach far off screen, and Chrome's GPU canvas misdraws glowing ones
+that far out, leaving streaks outside the canvas. A visitor who prefers reduced motion sees one still frame.
 
 ## Building locally
 

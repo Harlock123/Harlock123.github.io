@@ -211,6 +211,20 @@
   const wrap = (v, lo, span) => ((((v - lo) % span) + span) % span) + lo;
   const beam = (color, blur) => { cx.strokeStyle = color; cx.shadowColor = color; cx.shadowBlur = blur; };
   const SCENE_SECONDS = 15, FADE = 1.2;
+  // A line from (x1, y1) to (x2, y2), cut to the canvas and a margin round it (Liang-Barsky). A 3D line close
+  // to the camera projects to points tens of thousands of pixels off screen, and Chrome's GPU canvas misdraws
+  // such paths when they're stroked with a glow (shadowBlur): streaks outside the canvas that stay until the
+  // page repaints. Cut first, the browser only ever sees points near the canvas; what shows doesn't change.
+  function seg2(x1, y1, x2, y2) {
+    const M = 64, dx = x2 - x1, dy = y2 - y1;
+    let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, x1 + M], [dx, W + M - x1], [-dy, y1 + M], [dy, H + M - y1]]) {
+      if (p === 0) { if (q < 0) return; continue; }
+      const r = q / p;
+      if (p < 0) { if (r > t1) return; if (r > t0) t0 = r; } else { if (r < t0) return; if (r < t1) t1 = r; }
+    }
+    cx.moveTo(x1 + dx * t0, y1 + dy * t0); cx.lineTo(x1 + dx * t1, y1 + dy * t1);
+  }
 
   function drawStars(t, depth = .62) {
     cx.shadowBlur = 0;
@@ -809,8 +823,7 @@
       if (az < near && bz < near) return;
       if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
       if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-      cx.moveTo(this.cxs + ax / az * this.F, this.horizon - ay / az * this.F);
-      cx.lineTo(this.cxs + bx / bz * this.F, this.horizon - by / bz * this.F);
+      seg2(this.cxs + ax / az * this.F, this.horizon - ay / az * this.F, this.cxs + bx / bz * this.F, this.horizon - by / bz * this.F);
     },
     model(m, x, z, yaw, lift = 0) {
       const s = Math.sin(yaw), c = Math.cos(yaw);
@@ -1221,8 +1234,7 @@
       if (az < near && bz < near) return;
       if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
       if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-      cx.moveTo(this.vx + ax / az * this.F, this.vy - ay / az * this.F);
-      cx.lineTo(this.vx + bx / bz * this.F, this.vy - by / bz * this.F);
+      seg2(this.vx + ax / az * this.F, this.vy - ay / az * this.F, this.vx + bx / bz * this.F, this.vy - by / bz * this.F);
     },
     rel(x, y, z) { return [x - this.camX, y - this.camY, z - this.z]; },
     screen(x, y, z) { const [a, b, c] = this.rel(x, y, z); return c > .5 ? [this.vx + a / c * this.F, this.vy - b / c * this.F] : null; },
@@ -2189,8 +2201,7 @@
       if (az < near && bz < near) return;
       if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
       if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-      cx.moveTo(this.cxs + ax / az * this.F, this.cy - ay / az * this.F);
-      cx.lineTo(this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
+      seg2(this.cxs + ax / az * this.F, this.cy - ay / az * this.F, this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
     },
     // A model at pos with axes [r, u, f], leaving out the faces turned away from the eye.
     solid(m, pos, [r, u, f], cut) {
@@ -2328,8 +2339,7 @@
       if (az < near && bz < near) return;
       if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
       if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-      cx.moveTo(this.cxs + ax / az * this.F, this.cy - ay / az * this.F);
-      cx.lineTo(this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
+      seg2(this.cxs + ax / az * this.F, this.cy - ay / az * this.F, this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
     },
     screen([x, y, z]) { return [this.cxs + x / z * this.F, this.cy - y / z * this.F]; },
     step(dt) {
@@ -2516,8 +2526,7 @@
       if (az < near && bz < near) return;
       if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
       if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-      cx.moveTo(this.cxs + ax / az * this.F, this.cy - ay / az * this.F);
-      cx.lineTo(this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
+      seg2(this.cxs + ax / az * this.F, this.cy - ay / az * this.F, this.cxs + bx / bz * this.F, this.cy - by / bz * this.F);
     },
     // A model placed at (x, y, z) with its own heading, roll and pitch.
     model(m, o) {
@@ -3388,7 +3397,7 @@
         if (az < near && bz < near) return;
         if (az < near) { const k = (near - az) / (bz - az); ax += (bx - ax) * k; ay += (by - ay) * k; az = near; }
         if (bz < near) { const k = (near - bz) / (az - bz); bx += (ax - bx) * k; by += (ay - by) * k; bz = near; }
-        cx.moveTo(ox + ax / az * F, oy - ay / az * F); cx.lineTo(ox + bx / bz * F, oy - by / bz * F);
+        seg2(ox + ax / az * F, oy - ay / az * F, ox + bx / bz * F, oy - by / bz * F);
       };
       drawStars(t, .45);
       cx.save();
@@ -5494,7 +5503,7 @@
   function edges3(cam, pts, list) {
     const p = pts.map(v => cam(...v));
     cx.beginPath();
-    for (const [i, j] of list) if (p[i] && p[j]) { cx.moveTo(p[i][0], p[i][1]); cx.lineTo(p[j][0], p[j][1]); }
+    for (const [i, j] of list) if (p[i] && p[j]) seg2(p[i][0], p[i][1], p[j][0], p[j][1]);
     cx.stroke();
   }
 
@@ -5557,8 +5566,8 @@
       beam("rgba(92,140,255,.5)", 0); cx.lineWidth = 1;
       cx.beginPath();
       const gx0 = Math.floor((this.x - 80) / 8) * 8, gz0 = Math.floor(this.z / 8) * 8;
-      for (let x = gx0; x <= this.x + 80; x += 8) { const a = cam(x, 0, this.z + 1), b = cam(x, 0, this.z + 120); if (a && b) { cx.moveTo(...a.slice(0, 2)); cx.lineTo(...b.slice(0, 2)); } }
-      for (let z = gz0 + 8; z <= this.z + 120; z += 8) { const a = cam(this.x - 90, 0, z), b = cam(this.x + 90, 0, z); if (a && b) { cx.moveTo(...a.slice(0, 2)); cx.lineTo(...b.slice(0, 2)); } }
+      for (let x = gx0; x <= this.x + 80; x += 8) { const a = cam(x, 0, this.z + 1), b = cam(x, 0, this.z + 120); if (a && b) seg2(a[0], a[1], b[0], b[1]); }
+      for (let z = gz0 + 8; z <= this.z + 120; z += 8) { const a = cam(this.x - 90, 0, z), b = cam(this.x + 90, 0, z); if (a && b) seg2(a[0], a[1], b[0], b[1]); }
       cx.stroke();
       beam("#5c8cff", 8); cx.lineWidth = 1.4;
       cx.beginPath(); cx.moveTo(0, this.horizon); cx.lineTo(W, this.horizon); cx.stroke();
@@ -5787,7 +5796,7 @@
         const v = this.model(r).map(q => this.project(...q));
         cx.beginPath();
         for (const [i, j] of [[0, 1], [0, 2], [1, 2], [0, 3], [1, 3], [2, 3], [1, 4], [2, 5], [4, 6], [5, 7], [3, 6], [3, 7], [1, 8], [2, 8], [0, 8]])
-          if (v[i] && v[j]) { cx.moveTo(v[i][0], v[i][1]); cx.lineTo(v[j][0], v[j][1]); }
+          if (v[i] && v[j]) seg2(v[i][0], v[i][1], v[j][0], v[j][1]);
         cx.stroke();
       }
       beam("#72ff8f", 8);
@@ -5799,7 +5808,8 @@
       // Enemy bolts, swelling as they come at us.
       for (const b of this.bolts) {
         const [x, y, z] = this.rel(b.from), p = this.project(x * (1 - b.t), y * (1 - b.t), Math.max(.6, z * (1 - b.t)));
-        if (!p) continue;
+        // One still far off to the side isn't drawn: its glow so far out is what Chrome misdraws (see seg2).
+        if (!p || p[0] < -64 || p[0] > W + 64 || p[1] < -64 || p[1] > H + 64) continue;
         beam("#ff4a4a", 14); cx.lineWidth = 1.6;
         const r = 2 + b.t * 10;
         cx.beginPath(); for (let k = 0; k < 6; k++) { const ang = k * Math.PI / 3 + t * 8; cx.moveTo(p[0], p[1]); cx.lineTo(p[0] + Math.cos(ang) * r, p[1] + Math.sin(ang) * r); } cx.stroke();
